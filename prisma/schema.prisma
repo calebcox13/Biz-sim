@@ -1,10 +1,11 @@
 // Biz-Sim database schema.
 //
 // This file grows one phase at a time (see docs/ARCHITECTURE.md §11 roadmap).
-// Phase 1 ships only what the engine skeleton needs to run an end-to-end
-// tick loop: a user, a save slot, a game session, the economy's macro
-// state, and a minimal Company record. Employee/Customer/Competitor/
-// Finance/etc. models land in their respective phases.
+// Phase 1 shipped the engine skeleton (user, save slot, game session,
+// economy, minimal company). Phase 2 adds the financial model: loans,
+// depreciable fixed assets, and the transaction ledger financial
+// statements are built from. Employee/Customer/Competitor/etc. models
+// land in their respective phases.
 
 generator client {
   provider = "prisma-client-js"
@@ -70,22 +71,81 @@ model EconomyState {
 
 // A Company row represents both the player's company and every AI
 // competitor (docs/ARCHITECTURE.md §4) — same shape, differing only in
-// isPlayer/aiArchetype. Employee/Location/Finance relations land in later
-// phases.
+// isPlayer/aiArchetype. Employee/Location relations land in later phases.
 model Company {
-  id              String      @id @default(cuid())
-  gameSessionId   String
-  gameSession     GameSession @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
-  isPlayer        Boolean
-  aiArchetype     String?
-  name            String
-  industryId      String
-  cash            Float
-  brandReputation Float       @default(50)
-  foundedDay      Int
+  id               String      @id @default(cuid())
+  gameSessionId    String
+  gameSession      GameSession @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
+  isPlayer         Boolean
+  aiArchetype      String?
+  name             String
+  industryId       String
+  cash             Float
+  brandReputation  Float       @default(50)
+  foundedDay       Int
+  // Balance sheet equity: paidInCapital + retainedEarnings must always
+  // equal totalAssets - totalLiabilities (see engine/finance/statements.ts).
+  paidInCapital    Float       @default(0)
+  retainedEarnings Float       @default(0)
+  dailyOverhead    Float       @default(0)
+
+  loans        Loan[]
+  fixedAssets  FixedAsset[]
+  transactions Transaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model Loan {
+  id                 String  @id @default(cuid())
+  companyId          String
+  company            Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  principal          Float
+  remainingPrincipal Float
+  annualRate         Float
+  dailyPayment       Float
+  startDay           Int
+  termDays           Int
+  status             String  @default("active") // active | paidOff
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model FixedAsset {
+  id                      String  @id @default(cuid())
+  companyId               String
+  company                 Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name                    String
+  cost                    Float
+  salvageValue            Float   @default(0)
+  purchaseDay             Int
+  usefulLifeDays          Int
+  accumulatedDepreciation Float   @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// The financial ledger — every TransactionLine a system or action emits is
+// persisted 1:1 (unlike EventLogEntry's sparse subset) because income
+// statement / cash flow statement math needs the full period history. A
+// later phase can roll old periods up into monthly aggregates if row
+// growth becomes a real concern (docs/ARCHITECTURE.md §4 notes on
+// downsampling); not needed at Phase 2 volumes.
+model Transaction {
+  id         String   @id @default(cuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  day        Int
+  category   String
+  amount     Float
+  cashImpact Float
+  memo       String
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, day])
 }
 
 // The persisted subset of DomainEvent (docs/ARCHITECTURE.md §6) — the

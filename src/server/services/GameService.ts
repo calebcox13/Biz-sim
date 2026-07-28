@@ -2,22 +2,52 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@/server/db/prisma";
 import {
   advanceDays,
-  createInitialState,
+  buildBalanceSheet,
+  buildCashFlowStatement,
+  buildIncomeStatement,
+  computeLoanOfferRate,
+  DEFAULT_ECONOMY,
+  getBaseDailyOverhead,
+  purchaseEquipment as applyPurchaseEquipment,
+  takeLoan as applyTakeLoan,
+  type BalanceSheet,
+  type CashFlowStatement,
   type Company as EngineCompany,
   type CyclePhase,
   type DomainEvent,
+  type FixedAsset as EngineFixedAsset,
   type GameState,
+  type IncomeStatement,
+  type Loan as EngineLoan,
+  type LoanStatus,
+  type TransactionLine,
 } from "@/engine";
-import type { Company, EconomyState, GameSession } from "@prisma/client";
+import type {
+  Company,
+  EconomyState,
+  FixedAsset,
+  GameSession,
+  Loan,
+  Transaction,
+} from "@prisma/client";
 
 /**
  * Event types written to EventLogEntry. Everything else is returned to the
  * caller for that one request but not persisted, keeping the log's growth
  * bounded over an indefinite simulation (docs/ARCHITECTURE.md §4, §6).
+ * finance.transactionRecorded is handled separately — it always persists,
+ * into Transaction, not EventLogEntry (see persistTickEffects below).
  */
-const PERSISTED_EVENT_TYPES = new Set<DomainEvent["type"]>(["economy.cyclePhaseChanged"]);
+const PERSISTED_EVENT_TYPES = new Set<DomainEvent["type"]>([
+  "economy.cyclePhaseChanged",
+  "finance.loanTaken",
+  "finance.loanPaidOff",
+  "finance.equipmentPurchased",
+  "finance.cashNegative",
+]);
 
 const DEFAULT_STARTING_CASH = 15_000;
+const DEFAULT_LOAN_TERM_DAYS = 365;
 
 export interface NewGameInput {
   userEmail: string;
@@ -32,6 +62,8 @@ export interface GameSummary {
   day: number;
   economy: GameState["economy"];
   companies: EngineCompany[];
+  loans: EngineLoan[];
+  fixedAssets: EngineFixedAsset[];
 }
 
 export interface AdvanceDayResult extends GameSummary {
@@ -46,6 +78,7 @@ export async function createGame(input: NewGameInput): Promise<GameSummary> {
   const user = await getOrCreateLocalUser(input.userEmail);
   const seed = randomUUID();
   const startingCash = input.startingCash ?? DEFAULT_STARTING_CASH;
+  const dailyOverhead = getBaseDailyOverhead(input.industryId);
 
   const gameSessionId = await prisma.$transaction(async (tx) => {
     // No slot-picker UI exists yet (that lands in Phase 10 — multiple save
@@ -66,7 +99,7 @@ export async function createGame(input: NewGameInput): Promise<GameSummary> {
       data: { saveSlotId: saveSlot.id, seed, currentDay: 0 },
     });
 
-    const company = await tx.company.create({
+    await tx.company.create({
       data: {
         gameSessionId: gameSession.id,
         isPlayer: true,
@@ -74,25 +107,20 @@ export async function createGame(input: NewGameInput): Promise<GameSummary> {
         industryId: input.industryId,
         cash: startingCash,
         foundedDay: 0,
+        paidInCapital: startingCash,
+        retainedEarnings: 0,
+        dailyOverhead,
       },
-    });
-
-    const initial = createInitialState({
-      seed,
-      playerCompanyId: company.id,
-      companyName: input.companyName,
-      industryId: input.industryId,
-      startingCash,
     });
 
     await tx.economyState.create({
       data: {
         gameSessionId: gameSession.id,
-        inflationRate: initial.economy.inflationRate,
-        interestRate: initial.economy.interestRate,
-        unemploymentRate: initial.economy.unemploymentRate,
-        cyclePhase: initial.economy.cyclePhase,
-        cycleDayInPhase: initial.economy.cycleDayInPhase,
+        inflationRate: DEFAULT_ECONOMY.inflationRate,
+        interestRate: DEFAULT_ECONOMY.interestRate,
+        unemploymentRate: DEFAULT_ECONOMY.unemploymentRate,
+        cyclePhase: DEFAULT_ECONOMY.cyclePhase,
+        cycleDayInPhase: DEFAULT_ECONOMY.cycleDayInPhase,
       },
     });
 
@@ -104,7 +132,7 @@ export async function createGame(input: NewGameInput): Promise<GameSummary> {
 
 type GameSessionWithRelations = GameSession & {
   economy: EconomyState | null;
-  companies: Company[];
+  companies: (Company & { loans: Loan[]; fixedAssets: FixedAsset[] })[];
 };
 
 function toEngineState(row: GameSessionWithRelations): GameState {
@@ -131,7 +159,39 @@ function toEngineState(row: GameSessionWithRelations): GameState {
         cash: c.cash,
         brandReputation: c.brandReputation,
         foundedDay: c.foundedDay,
+        paidInCapital: c.paidInCapital,
+        retainedEarnings: c.retainedEarnings,
+        dailyOverhead: c.dailyOverhead,
       }),
+    ),
+    loans: row.companies.flatMap((c) =>
+      c.loans.map(
+        (l): EngineLoan => ({
+          id: l.id,
+          companyId: l.companyId,
+          principal: l.principal,
+          remainingPrincipal: l.remainingPrincipal,
+          annualRate: l.annualRate,
+          dailyPayment: l.dailyPayment,
+          startDay: l.startDay,
+          termDays: l.termDays,
+          status: l.status as LoanStatus,
+        }),
+      ),
+    ),
+    fixedAssets: row.companies.flatMap((c) =>
+      c.fixedAssets.map(
+        (a): EngineFixedAsset => ({
+          id: a.id,
+          companyId: a.companyId,
+          name: a.name,
+          cost: a.cost,
+          salvageValue: a.salvageValue,
+          purchaseDay: a.purchaseDay,
+          usefulLifeDays: a.usefulLifeDays,
+          accumulatedDepreciation: a.accumulatedDepreciation,
+        }),
+      ),
     ),
   };
 }
@@ -139,42 +199,142 @@ function toEngineState(row: GameSessionWithRelations): GameState {
 async function loadGameSession(gameSessionId: string): Promise<GameSessionWithRelations> {
   return prisma.gameSession.findUniqueOrThrow({
     where: { id: gameSessionId },
-    include: { economy: true, companies: true },
+    include: { economy: true, companies: { include: { loans: true, fixedAssets: true } } },
   });
+}
+
+function toSummary(gameSessionId: string, state: GameState): GameSummary {
+  return {
+    gameSessionId,
+    day: state.day,
+    economy: state.economy,
+    companies: state.companies,
+    loans: state.loans,
+    fixedAssets: state.fixedAssets,
+  };
 }
 
 export async function getGameSummary(gameSessionId: string): Promise<GameSummary> {
   const row = await loadGameSession(gameSessionId);
-  const state = toEngineState(row);
-  return { gameSessionId, day: state.day, economy: state.economy, companies: state.companies };
+  return toSummary(gameSessionId, toEngineState(row));
 }
 
-export async function advanceDay(
+/**
+ * Persists everything a state transition (a tick or a player action)
+ * produced: company scalars, loan/fixed-asset state, the finance
+ * transaction ledger, and the sparse EventLogEntry subset. Shared by
+ * advanceDay and the player action functions below so every mutation path
+ * writes through the same rules.
+ */
+async function persistTransition(
   gameSessionId: string,
-  days = 1,
-): Promise<AdvanceDayResult> {
-  if (days < 1) throw new Error("advanceDay: days must be >= 1");
-
-  const row = await loadGameSession(gameSessionId);
-  const before = toEngineState(row);
-  const { state: after, events } = advanceDays(before, days);
-
+  before: GameState,
+  after: GameState,
+  events: DomainEvent[],
+): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await tx.gameSession.update({
       where: { id: gameSessionId },
       data: { currentDay: after.day, seed: after.rngState },
     });
 
-    await tx.economyState.update({
-      where: { gameSessionId },
-      data: {
-        inflationRate: after.economy.inflationRate,
-        interestRate: after.economy.interestRate,
-        unemploymentRate: after.economy.unemploymentRate,
-        cyclePhase: after.economy.cyclePhase,
-        cycleDayInPhase: after.economy.cycleDayInPhase,
-      },
-    });
+    if (before.economy !== after.economy) {
+      await tx.economyState.update({
+        where: { gameSessionId },
+        data: {
+          inflationRate: after.economy.inflationRate,
+          interestRate: after.economy.interestRate,
+          unemploymentRate: after.economy.unemploymentRate,
+          cyclePhase: after.economy.cyclePhase,
+          cycleDayInPhase: after.economy.cycleDayInPhase,
+        },
+      });
+    }
+
+    for (const company of after.companies) {
+      const prior = before.companies.find((c) => c.id === company.id);
+      if (
+        prior &&
+        prior.cash === company.cash &&
+        prior.retainedEarnings === company.retainedEarnings
+      ) {
+        continue;
+      }
+      await tx.company.update({
+        where: { id: company.id },
+        data: { cash: company.cash, retainedEarnings: company.retainedEarnings },
+      });
+    }
+
+    const beforeLoanIds = new Set(before.loans.map((l) => l.id));
+    for (const loan of after.loans) {
+      if (beforeLoanIds.has(loan.id)) {
+        const prior = before.loans.find((l) => l.id === loan.id)!;
+        if (prior.remainingPrincipal === loan.remainingPrincipal && prior.status === loan.status) {
+          continue;
+        }
+        await tx.loan.update({
+          where: { id: loan.id },
+          data: { remainingPrincipal: loan.remainingPrincipal, status: loan.status },
+        });
+      } else {
+        await tx.loan.create({
+          data: {
+            id: loan.id,
+            companyId: loan.companyId,
+            principal: loan.principal,
+            remainingPrincipal: loan.remainingPrincipal,
+            annualRate: loan.annualRate,
+            dailyPayment: loan.dailyPayment,
+            startDay: loan.startDay,
+            termDays: loan.termDays,
+            status: loan.status,
+          },
+        });
+      }
+    }
+
+    const beforeAssetIds = new Set(before.fixedAssets.map((a) => a.id));
+    for (const asset of after.fixedAssets) {
+      if (beforeAssetIds.has(asset.id)) {
+        const prior = before.fixedAssets.find((a) => a.id === asset.id)!;
+        if (prior.accumulatedDepreciation === asset.accumulatedDepreciation) continue;
+        await tx.fixedAsset.update({
+          where: { id: asset.id },
+          data: { accumulatedDepreciation: asset.accumulatedDepreciation },
+        });
+      } else {
+        await tx.fixedAsset.create({
+          data: {
+            id: asset.id,
+            companyId: asset.companyId,
+            name: asset.name,
+            cost: asset.cost,
+            salvageValue: asset.salvageValue,
+            purchaseDay: asset.purchaseDay,
+            usefulLifeDays: asset.usefulLifeDays,
+            accumulatedDepreciation: asset.accumulatedDepreciation,
+          },
+        });
+      }
+    }
+
+    const transactionEvents = events.filter(
+      (e): e is Extract<DomainEvent, { type: "finance.transactionRecorded" }> =>
+        e.type === "finance.transactionRecorded",
+    );
+    if (transactionEvents.length > 0) {
+      await tx.transaction.createMany({
+        data: transactionEvents.map((e) => ({
+          companyId: e.companyId,
+          day: e.day,
+          category: e.category,
+          amount: e.amount,
+          cashImpact: e.cashImpact,
+          memo: e.memo,
+        })),
+      });
+    }
 
     const toPersist = events.filter((e) => PERSISTED_EVENT_TYPES.has(e.type));
     if (toPersist.length > 0) {
@@ -188,12 +348,170 @@ export async function advanceDay(
       });
     }
   });
+}
 
+export async function advanceDay(gameSessionId: string, days = 1): Promise<AdvanceDayResult> {
+  if (days < 1) throw new Error("advanceDay: days must be >= 1");
+
+  const row = await loadGameSession(gameSessionId);
+  const before = toEngineState(row);
+  const { state: after, events } = advanceDays(before, days);
+
+  await persistTransition(gameSessionId, before, after, events);
+
+  return { ...toSummary(gameSessionId, after), events };
+}
+
+export interface TakeLoanInput {
+  gameSessionId: string;
+  companyId: string;
+  amount: number;
+  termDays?: number;
+}
+
+export async function takeLoan(input: TakeLoanInput): Promise<AdvanceDayResult> {
+  const row = await loadGameSession(input.gameSessionId);
+  const before = toEngineState(row);
+  const annualRate = computeLoanOfferRate(before.economy.interestRate);
+
+  const { state: after, events } = applyTakeLoan(
+    before,
+    {
+      companyId: input.companyId,
+      amount: input.amount,
+      annualRate,
+      termDays: input.termDays ?? DEFAULT_LOAN_TERM_DAYS,
+      day: before.day,
+    },
+    randomUUID(),
+  );
+
+  await persistTransition(input.gameSessionId, before, after, events);
+  return { ...toSummary(input.gameSessionId, after), events };
+}
+
+export interface BuyEquipmentInput {
+  gameSessionId: string;
+  companyId: string;
+  name: string;
+  cost: number;
+  usefulLifeDays: number;
+  salvageValue?: number;
+}
+
+export async function buyEquipment(input: BuyEquipmentInput): Promise<AdvanceDayResult> {
+  const row = await loadGameSession(input.gameSessionId);
+  const before = toEngineState(row);
+
+  const { state: after, events } = applyPurchaseEquipment(
+    before,
+    {
+      companyId: input.companyId,
+      name: input.name,
+      cost: input.cost,
+      usefulLifeDays: input.usefulLifeDays,
+      salvageValue: input.salvageValue,
+      day: before.day,
+    },
+    randomUUID(),
+  );
+
+  await persistTransition(input.gameSessionId, before, after, events);
+  return { ...toSummary(input.gameSessionId, after), events };
+}
+
+function toTransactionLine(row: Transaction): TransactionLine {
   return {
-    gameSessionId,
-    day: after.day,
-    economy: after.economy,
-    companies: after.companies,
-    events,
+    companyId: row.companyId,
+    day: row.day,
+    category: row.category as TransactionLine["category"],
+    amount: row.amount,
+    cashImpact: row.cashImpact,
+    memo: row.memo,
   };
+}
+
+export async function getIncomeStatement(
+  companyId: string,
+  periodStartDay: number,
+  periodEndDay: number,
+): Promise<IncomeStatement> {
+  const rows = await prisma.transaction.findMany({
+    where: { companyId, day: { gte: periodStartDay, lte: periodEndDay } },
+  });
+  return buildIncomeStatement(companyId, rows.map(toTransactionLine), periodStartDay, periodEndDay);
+}
+
+export async function getCashFlowStatement(
+  companyId: string,
+  periodStartDay: number,
+  periodEndDay: number,
+): Promise<CashFlowStatement> {
+  const rows = await prisma.transaction.findMany({
+    where: { companyId, day: { gte: periodStartDay, lte: periodEndDay } },
+  });
+  return buildCashFlowStatement(companyId, rows.map(toTransactionLine), periodStartDay, periodEndDay);
+}
+
+export async function getBalanceSheet(companyId: string): Promise<BalanceSheet> {
+  const company = await prisma.company.findUniqueOrThrow({
+    where: { id: companyId },
+    include: { loans: true, fixedAssets: true },
+  });
+
+  const engineCompany: EngineCompany = {
+    id: company.id,
+    isPlayer: company.isPlayer,
+    aiArchetype: company.aiArchetype,
+    name: company.name,
+    industryId: company.industryId,
+    cash: company.cash,
+    brandReputation: company.brandReputation,
+    foundedDay: company.foundedDay,
+    paidInCapital: company.paidInCapital,
+    retainedEarnings: company.retainedEarnings,
+    dailyOverhead: company.dailyOverhead,
+  };
+
+  const loans: EngineLoan[] = company.loans.map((l) => ({
+    id: l.id,
+    companyId: l.companyId,
+    principal: l.principal,
+    remainingPrincipal: l.remainingPrincipal,
+    annualRate: l.annualRate,
+    dailyPayment: l.dailyPayment,
+    startDay: l.startDay,
+    termDays: l.termDays,
+    status: l.status as LoanStatus,
+  }));
+
+  const fixedAssets: EngineFixedAsset[] = company.fixedAssets.map((a) => ({
+    id: a.id,
+    companyId: a.companyId,
+    name: a.name,
+    cost: a.cost,
+    salvageValue: a.salvageValue,
+    purchaseDay: a.purchaseDay,
+    usefulLifeDays: a.usefulLifeDays,
+    accumulatedDepreciation: a.accumulatedDepreciation,
+  }));
+
+  const gameSession = await prisma.gameSession.findFirstOrThrow({
+    where: { companies: { some: { id: companyId } } },
+    select: { currentDay: true },
+  });
+
+  return buildBalanceSheet(engineCompany, loans, fixedAssets, gameSession.currentDay);
+}
+
+/** Cheap ownership check so a client can't read one game's financials by
+ *  passing a companyId that belongs to a different game session. */
+export async function assertCompanyInSession(gameSessionId: string, companyId: string): Promise<void> {
+  const company = await prisma.company.findUniqueOrThrow({
+    where: { id: companyId },
+    select: { gameSessionId: true },
+  });
+  if (company.gameSessionId !== gameSessionId) {
+    throw new Error(`Company ${companyId} does not belong to game session ${gameSessionId}`);
+  }
 }

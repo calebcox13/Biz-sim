@@ -1,4 +1,15 @@
-import type { GameState } from "@/engine/state/types";
+import type { EconomyState, GameState } from "@/engine/state/types";
+import { getBaseDailyOverhead } from "@/engine/data/industries";
+
+/** Day-0 macro state every new save starts from. Exported so the server
+ *  layer can seed EconomyState without constructing a throwaway company. */
+export const DEFAULT_ECONOMY: EconomyState = {
+  inflationRate: 0.025,
+  interestRate: 0.035,
+  unemploymentRate: 0.045,
+  cyclePhase: "expansion",
+  cycleDayInPhase: 0,
+};
 
 export interface NewGameOptions {
   /** Fresh random seed for this save's RNG stream. */
@@ -15,13 +26,7 @@ export function createInitialState(options: NewGameOptions): GameState {
   return {
     day: 0,
     rngState: options.seed,
-    economy: {
-      inflationRate: 0.025,
-      interestRate: 0.035,
-      unemploymentRate: 0.045,
-      cyclePhase: "expansion",
-      cycleDayInPhase: 0,
-    },
+    economy: DEFAULT_ECONOMY,
     companies: [
       {
         id: options.playerCompanyId,
@@ -32,7 +37,12 @@ export function createInitialState(options: NewGameOptions): GameState {
         cash: options.startingCash,
         brandReputation: 50,
         foundedDay: 0,
+        paidInCapital: options.startingCash,
+        retainedEarnings: 0,
+        dailyOverhead: getBaseDailyOverhead(options.industryId),
       },
     ],
+    loans: [],
+    fixedAssets: [],
   };
 }

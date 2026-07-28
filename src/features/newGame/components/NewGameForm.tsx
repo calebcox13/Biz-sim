@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { INDUSTRY_OPTIONS } from "@/engine/data/industries";
+import { INDUSTRY_OPTIONS } from "@/engine";
 import { useCreateGameMutation } from "@/features/newGame/api/useCreateGame";
 
 // Auth is deferred (docs/ARCHITECTURE.md §12) — every save is attributed to

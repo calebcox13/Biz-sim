@@ -22,6 +22,46 @@ export interface Company {
   cash: number;
   brandReputation: number; // 0..100
   foundedDay: number;
+  /** Equity contributed at founding (starting cash). Constant unless a
+   *  future capital raise adds to it — see docs/ARCHITECTURE.md §9. */
+  paidInCapital: number;
+  /** Cumulative net income, i.e. the equity plug for the balance sheet to
+   *  balance (Assets = Liabilities + paidInCapital + retainedEarnings). */
+  retainedEarnings: number;
+  /** Recurring daily overhead (rent/utilities/insurance placeholder,
+   *  industry-driven) accrued by FinanceSystem. Real cost-of-goods-sold
+   *  and revenue arrive with the sales system (Phase 4). */
+  dailyOverhead: number;
+}
+
+export type LoanStatus = "active" | "paidOff";
+
+export interface Loan {
+  id: string;
+  companyId: string;
+  principal: number;
+  remainingPrincipal: number;
+  /** Fixed annual rate at origination (economy.interestRate + a risk
+   *  spread at the time the loan was taken — see engine/actions/takeLoan). */
+  annualRate: number;
+  /** Fixed daily payment, amortized so the loan reaches zero at termDays. */
+  dailyPayment: number;
+  startDay: number;
+  termDays: number;
+  status: LoanStatus;
+}
+
+export interface FixedAsset {
+  id: string;
+  companyId: string;
+  name: string;
+  cost: number;
+  salvageValue: number;
+  purchaseDay: number;
+  usefulLifeDays: number;
+  /** Straight-line depreciated; stops accruing once this reaches
+   *  cost - salvageValue. */
+  accumulatedDepreciation: number;
 }
 
 export interface GameState {
@@ -31,4 +71,6 @@ export interface GameState {
   rngState: string;
   economy: EconomyState;
   companies: Company[];
+  loans: Loan[];
+  fixedAssets: FixedAsset[];
 }

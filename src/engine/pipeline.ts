@@ -8,9 +8,10 @@ import { createRng } from "@/engine/rng/seededRng";
 import type { DomainEvent } from "@/engine/events/types";
 import type { GameState } from "@/engine/state/types";
 import { economySystem } from "@/engine/systems/economySystem";
+import { financeSystem } from "@/engine/systems/financeSystem";
 import type { System, TickContext } from "@/engine/systems/types";
 
-const SYSTEMS: readonly System[] = [economySystem];
+const SYSTEMS: readonly System[] = [economySystem, financeSystem];
 
 export interface TickResult {
   state: GameState;

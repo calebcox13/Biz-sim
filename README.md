@@ -8,12 +8,21 @@ and the phase-by-phase implementation roadmap).
 
 ## Status
 
-Phase 1 (engine skeleton) is implemented: a deterministic daily tick loop
-with a working `EconomySystem`, persisted through Prisma/Postgres, driving a
-minimal dashboard (start a company → advance days → watch the economy
-move). Everything else in the roadmap (employees, customers, competitors,
-finance, marketing, supply chain, expansion, ...) is designed but not yet
-built.
+Phases 1–2 are implemented:
+
+- **Phase 1 — engine skeleton**: a deterministic daily tick loop with a
+  working `EconomySystem` (inflation/interest/unemployment with a
+  regime-switching business cycle), persisted through Prisma/Postgres.
+- **Phase 2 — company & finance**: a full accrual 3-statement financial
+  model (income statement, balance sheet, cash flow) built from a
+  transaction ledger; `FinanceSystem` accrues daily overhead, straight-line
+  depreciation, and amortized loan service each tick; players can take
+  loans (priced off the live economy interest rate) and buy depreciable
+  equipment. The balance sheet invariant (Assets = Liabilities + Equity) is
+  enforced by construction and covered by a dedicated test.
+
+Everything else in the roadmap (employees, customers, competitors,
+marketing, supply chain, expansion, ...) is designed but not yet built.
 
 ## Getting started
 
