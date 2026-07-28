@@ -1,0 +1,106 @@
+// Biz-Sim database schema.
+//
+// This file grows one phase at a time (see docs/ARCHITECTURE.md §11 roadmap).
+// Phase 1 ships only what the engine skeleton needs to run an end-to-end
+// tick loop: a user, a save slot, a game session, the economy's macro
+// state, and a minimal Company record. Employee/Customer/Competitor/
+// Finance/etc. models land in their respective phases.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String     @id @default(cuid())
+  email     String     @unique
+  createdAt DateTime   @default(now())
+  saveSlots SaveSlot[]
+}
+
+model SaveSlot {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slotIndex   Int
+  name        String
+  gameSession GameSession?
+  updatedAt   DateTime     @updatedAt
+  createdAt   DateTime     @default(now())
+
+  @@unique([userId, slotIndex])
+}
+
+model GameSession {
+  id            String   @id @default(cuid())
+  saveSlotId    String   @unique
+  saveSlot      SaveSlot @relation(fields: [saveSlotId], references: [id], onDelete: Cascade)
+  schemaVersion Int      @default(1)
+  // Seeded PRNG state, serialized. Same seed + same decisions replayed
+  // yields the same outcome (see docs/ARCHITECTURE.md §5 determinism).
+  seed          String
+  currentDay    Int      @default(0)
+  speed         String   @default("paused") // paused | 1x | 2x | max
+
+  economy   EconomyState?
+  companies Company[]
+  events    EventLogEntry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model EconomyState {
+  id               String      @id @default(cuid())
+  gameSessionId    String      @unique
+  gameSession      GameSession @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
+  inflationRate    Float
+  interestRate     Float
+  unemploymentRate Float
+  cyclePhase       String // expansion | peak | recession | trough
+  cycleDayInPhase  Int         @default(0)
+  // Time series is capped/downsampled by the engine's persistence layer,
+  // not by Postgres row growth (see docs/ARCHITECTURE.md §4 notes).
+  history          Json        @default("[]")
+}
+
+// A Company row represents both the player's company and every AI
+// competitor (docs/ARCHITECTURE.md §4) — same shape, differing only in
+// isPlayer/aiArchetype. Employee/Location/Finance relations land in later
+// phases.
+model Company {
+  id              String      @id @default(cuid())
+  gameSessionId   String
+  gameSession     GameSession @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
+  isPlayer        Boolean
+  aiArchetype     String?
+  name            String
+  industryId      String
+  cash            Float
+  brandReputation Float       @default(50)
+  foundedDay      Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// The persisted subset of DomainEvent (docs/ARCHITECTURE.md §6) — the
+// activity feed / notification center / calendar data source. Not every
+// in-tick event is durable: high-frequency ones (e.g. daily rate updates)
+// are returned to the client for that request but not written here, to
+// keep this table's growth bounded over an indefinite simulation.
+model EventLogEntry {
+  id            String      @id @default(cuid())
+  gameSessionId String
+  gameSession   GameSession @relation(fields: [gameSessionId], references: [id], onDelete: Cascade)
+  day           Int
+  type          String
+  payload       Json
+  createdAt     DateTime    @default(now())
+
+  @@index([gameSessionId, day])
+}

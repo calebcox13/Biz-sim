@@ -1,0 +1,95 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { StatTile } from "@/components/ui/StatTile";
+import { formatCurrency, formatCyclePhase, formatPercent } from "@/lib/format";
+import { useAdvanceDayMutation, useGameQuery } from "@/features/dashboard/api/useGame";
+import { useDashboardUiStore, type AdvanceStep } from "@/stores/dashboardUiStore";
+import { EconomyChart, type EconomyChartPoint } from "@/features/dashboard/components/EconomyChart";
+
+const ADVANCE_STEPS: AdvanceStep[] = [1, 7, 30];
+
+export function Dashboard({ gameSessionId }: { gameSessionId: string }) {
+  const gameQuery = useGameQuery(gameSessionId);
+  const advanceDay = useAdvanceDayMutation(gameSessionId);
+  const advanceStep = useDashboardUiStore((s) => s.advanceStep);
+  const setAdvanceStep = useDashboardUiStore((s) => s.setAdvanceStep);
+  const [history, setHistory] = useState<EconomyChartPoint[]>([]);
+
+  if (gameQuery.isPending) {
+    return <p className="p-8 text-sm text-muted">Loading company…</p>;
+  }
+
+  if (gameQuery.isError) {
+    return <p className="p-8 text-sm text-danger">{(gameQuery.error as Error).message}</p>;
+  }
+
+  const game = gameQuery.data;
+  const player = game.companies.find((c) => c.isPlayer);
+
+  async function handleAdvance() {
+    const result = await advanceDay.mutateAsync(advanceStep);
+    const points = result.events
+      .filter((e) => e.type === "economy.rateUpdated")
+      .map((e) => ({
+        day: e.day,
+        inflationRate: e.inflationRate,
+        interestRate: e.interestRate,
+        unemploymentRate: e.unemploymentRate,
+      }));
+    setHistory((prev) => [...prev, ...points]);
+  }
+
+  return (
+    <div className="flex flex-col gap-6 p-6 max-w-5xl mx-auto w-full">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">{player?.name ?? "Company"}</h1>
+          <p className="text-sm text-muted">
+            Day {game.day} · {formatCyclePhase(game.economy.cyclePhase)}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-md border border-card-border overflow-hidden">
+            {ADVANCE_STEPS.map((step) => (
+              <button
+                key={step}
+                onClick={() => setAdvanceStep(step)}
+                className={`px-3 py-2 text-sm font-medium ${
+                  advanceStep === step ? "bg-accent text-accent-foreground" : "hover:bg-card-border/40"
+                }`}
+              >
+                +{step}d
+              </button>
+            ))}
+          </div>
+          <Button onClick={handleAdvance} disabled={advanceDay.isPending}>
+            {advanceDay.isPending ? "Advancing…" : "Advance"}
+          </Button>
+        </div>
+      </header>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <StatTile label="Cash" value={formatCurrency(player?.cash ?? 0)} tone="positive" />
+        <StatTile label="Brand Reputation" value={(player?.brandReputation ?? 0).toFixed(0)} />
+        <StatTile label="Inflation" value={formatPercent(game.economy.inflationRate)} />
+        <StatTile label="Interest Rate" value={formatPercent(game.economy.interestRate)} />
+        <StatTile label="Unemployment" value={formatPercent(game.economy.unemploymentRate)} />
+        <StatTile label="Cycle Phase" value={formatCyclePhase(game.economy.cyclePhase)} />
+        <StatTile label="Day" value={String(game.day)} />
+        <StatTile label="Industry" value={player?.industryId ?? "—"} />
+      </div>
+
+      <Card>
+        <h2 className="text-sm font-semibold mb-2">Economy</h2>
+        <EconomyChart data={history} />
+      </Card>
+
+      {advanceDay.isError && (
+        <p className="text-sm text-danger">{(advanceDay.error as Error).message}</p>
+      )}
+    </div>
+  );
+}
