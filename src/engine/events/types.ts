@@ -141,6 +141,39 @@ export interface EmployeeTrainedEvent {
   skillGain: number;
 }
 
+/** One day's demand/fulfillment snapshot for a company — returned to the
+ *  client for charting (like economy.rateUpdated) but not persisted to
+ *  EventLogEntry; too high-frequency, and buildIncomeStatement/the
+ *  Transaction ledger already carry the durable revenue record. */
+export interface SalesDaySummaryEvent {
+  type: "sales.daySummary";
+  day: number;
+  companyId: string;
+  demand: number;
+  fulfilled: number;
+  lostSales: number;
+  quality: number;
+  capacity: number;
+  avgSatisfaction: number;
+  revenue: number;
+}
+
+export interface SalesPriceChangedEvent {
+  type: "sales.priceChanged";
+  day: number;
+  companyId: string;
+  newPrice: number;
+}
+
+export interface SalesReviewPostedEvent {
+  type: "sales.reviewPosted";
+  day: number;
+  companyId: string;
+  authorName: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  text: string;
+}
+
 export type DomainEvent =
   | EconomyRateUpdatedEvent
   | EconomyCyclePhaseChangedEvent
@@ -156,4 +189,7 @@ export type DomainEvent =
   | EmployeeRaiseGivenEvent
   | EmployeeRaiseRequestedEvent
   | EmployeePromotedEvent
-  | EmployeeTrainedEvent;
+  | EmployeeTrainedEvent
+  | SalesDaySummaryEvent
+  | SalesPriceChangedEvent
+  | SalesReviewPostedEvent;

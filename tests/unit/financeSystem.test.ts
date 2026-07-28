@@ -8,8 +8,14 @@ import type { GameState } from "@/engine/state/types";
 
 const COMPANY_ID = "co_test";
 
+/** This file tests FinanceSystem mechanics in isolation. Priced this high,
+ *  SalesSystem's demand rounds to 0 every day (see market/demand.ts), so
+ *  revenue/cogs never enter the picture and cash only moves for the
+ *  overhead/depreciation/loan effects each test actually exercises. */
+const NO_DEMAND_PRICE = 1_000_000_000;
+
 function newState(overrides: Partial<Parameters<typeof createInitialState>[0]> = {}): GameState {
-  return createInitialState({
+  const state = createInitialState({
     seed: "finance-test",
     playerCompanyId: COMPANY_ID,
     companyName: "Test Co",
@@ -17,6 +23,10 @@ function newState(overrides: Partial<Parameters<typeof createInitialState>[0]> =
     startingCash: 10_000,
     ...overrides,
   });
+  return {
+    ...state,
+    companies: state.companies.map((c) => ({ ...c, price: NO_DEMAND_PRICE })),
+  };
 }
 
 function assertBalances(state: GameState, day: number) {

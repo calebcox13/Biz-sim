@@ -1,5 +1,5 @@
 import type { EconomyState, GameState } from "@/engine/state/types";
-import { getBaseDailyOverhead } from "@/engine/data/industries";
+import { getBaseDailyOverhead, getReferencePrice } from "@/engine/data/industries";
 
 /** Day-0 macro state every new save starts from. Exported so the server
  *  layer can seed EconomyState without constructing a throwaway company. */
@@ -45,6 +45,7 @@ export function createInitialState(options: NewGameOptions): GameState {
         paidInCapital: options.startingCash,
         retainedEarnings: 0,
         dailyOverhead: getBaseDailyOverhead(options.industryId),
+        price: getReferencePrice(options.industryId),
       },
     ],
     loans: [],

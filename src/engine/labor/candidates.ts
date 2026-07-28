@@ -7,6 +7,7 @@
 
 import { createRng } from "@/engine/rng/seededRng";
 import { clamp } from "@/engine/lib/math";
+import { generatePersonName } from "@/engine/lib/names";
 import type { EconomyState, GameState, PersonalityArchetype } from "@/engine/state/types";
 import type { SeededRng } from "@/engine/rng/seededRng";
 
@@ -28,17 +29,6 @@ const PERSONALITIES: readonly PersonalityArchetype[] = [
   "sociable",
   "steady",
   "restless",
-];
-
-const FIRST_NAMES = [
-  "Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Jamie", "Avery",
-  "Quinn", "Drew", "Skyler", "Reese", "Sam", "Cameron", "Rowan", "Emerson",
-  "Dana", "Elliot", "Harper", "Peyton",
-];
-const LAST_NAMES = [
-  "Rivera", "Nguyen", "Patel", "Kowalski", "Johnson", "Okafor", "Silva",
-  "Muller", "Kim", "Ivanov", "Haddad", "Larsen", "Costa", "Novak", "Singh",
-  "Ferreira", "Brennan", "Sato", "Duarte", "Weber",
 ];
 
 /** Reference: a mid-skill (50/100) candidate's expected daily wage when
@@ -65,7 +55,7 @@ function generateCandidate(rng: SeededRng, economy: EconomyState, role: string):
     BASE_DAILY_WAGE_AT_50_SKILL * (skill / 50) * tightness * rng.nextRange(0.9, 1.1) * 100,
   ) / 100;
 
-  const name = `${rng.pick(FIRST_NAMES)} ${rng.pick(LAST_NAMES)}`;
+  const name = generatePersonName(rng);
 
   return { name, role, skill, personality, ambition, reliability, wageExpectation };
 }

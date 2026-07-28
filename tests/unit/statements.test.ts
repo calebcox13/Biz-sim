@@ -125,6 +125,7 @@ describe("buildBalanceSheet", () => {
       paidInCapital: 15_000,
       retainedEarnings: -5_000,
       dailyOverhead: 40,
+      price: 90,
       ...overrides,
     };
   }

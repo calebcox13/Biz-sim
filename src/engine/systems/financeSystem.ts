@@ -1,29 +1,24 @@
 // FinanceSystem: daily overhead accrual, straight-line depreciation, loan
 // servicing (interest/principal split via the amortization schedule fixed
-// at origination), and flat-rate tax on positive pretax income. Runs after
-// EconomySystem and EmployeeSystem so later phases (marketing/sales/etc.)
-// can slot in between and still have their revenue/expense transactions
-// land here before tax is computed for the day (docs/ARCHITECTURE.md §5
+// at origination), and flat-rate tax on the day's full pretax income. Runs
+// last (after EconomySystem, EmployeeSystem, SalesSystem) so every other
+// tick-based system's revenue/expense transactions are already in
+// `eventsSoFar` when tax is computed for the day (docs/ARCHITECTURE.md §5
 // pipeline order).
 //
-// Revenue and COGS are always zero until the sales system (Phase 4) starts
-// emitting those transaction categories — this system's job is the
-// financial *machinery* (ledger, depreciation, loan amortization, tax),
-// not inventing revenue that doesn't exist yet.
-//
-// Tax only counts *tick-based* accruals as deductible (overhead,
-// depreciation, interest, payroll, employee mistakes — everything
-// EmployeeSystem emitted earlier this same tick, read via eventsSoFar).
-// Player actions that happen between ticks (equipment purchases, training,
-// loan originations) aren't folded into that day's tax calc, same
-// simplification already made for equipment purchases in Phase 2 — the
-// income statement still reports them correctly as period expenses, only
-// the same-day tax accrual treats them as outside its scope.
+// Tax only counts *tick-based* accruals (its own overhead/depreciation/
+// interest, plus revenue/cogs/payroll/employeeMistake read from
+// eventsSoFar). Player actions that happen between ticks (equipment
+// purchases, training, loan originations) aren't folded into that day's
+// tax calc — same simplification already made for equipment purchases in
+// Phase 2. The income statement still reports them correctly as period
+// expenses; only the same-day tax accrual treats them as outside its scope.
 
 import type { Company, FixedAsset, GameState, Loan, LoanStatus } from "@/engine/state/types";
 import type { DomainEvent } from "@/engine/events/types";
 import type { TransactionCategory } from "@/engine/finance/types";
 import { dailyStraightLineDepreciation } from "@/engine/finance/depreciation";
+import { transactionEvent } from "@/engine/finance/transactionEvent";
 import type { System } from "@/engine/systems/types";
 
 const CORPORATE_TAX_RATE = 0.21;
@@ -31,29 +26,16 @@ const CORPORATE_TAX_RATE = 0.21;
  *  point noise from repeated interest/principal splits). */
 const LOAN_PAID_OFF_EPSILON = 0.005;
 
-/** Tick-emitted expense categories folded into the same-day tax calc. */
-const TAX_DEDUCTIBLE_FROM_EVENTS: readonly TransactionCategory[] = ["payroll", "employeeMistake"];
-
-function transactionEvent(
-  day: number,
-  companyId: string,
-  category: TransactionCategory,
-  amount: number,
-  cashImpact: number,
-  memo: string,
-): DomainEvent {
-  return { type: "finance.transactionRecorded", day, companyId, category, amount, cashImpact, memo };
-}
-
-function sumPriorExpenseEvents(
+function sumEventAmounts(
   eventsSoFar: readonly DomainEvent[],
   companyId: string,
+  categories: readonly TransactionCategory[],
 ): number {
-  const categories = new Set(TAX_DEDUCTIBLE_FROM_EVENTS);
+  const set = new Set(categories);
   return eventsSoFar
     .filter(
       (e): e is Extract<DomainEvent, { type: "finance.transactionRecorded" }> =>
-        e.type === "finance.transactionRecorded" && e.companyId === companyId && categories.has(e.category),
+        e.type === "finance.transactionRecorded" && e.companyId === companyId && set.has(e.category),
     )
     .reduce((sum, e) => sum + e.amount, 0);
 }
@@ -146,9 +128,13 @@ export const financeSystem: System = (state, ctx, _rng, eventsSoFar) => {
     }
     if (totalInterest > 0) retainedEarnings -= totalInterest;
 
-    // 4. Tax: flat rate on positive pretax income only (no loss carryback/forward yet)
-    const priorExpenses = sumPriorExpenseEvents(eventsSoFar, company.id);
-    const pretaxIncome = -overhead - totalDepreciation - totalInterest - priorExpenses;
+    // 4. Tax: flat rate on positive pretax income only (no loss carryback/forward yet).
+    // Revenue/COGS come from SalesSystem, payroll/employeeMistake from
+    // EmployeeSystem — both ran earlier this tick.
+    const revenue = sumEventAmounts(eventsSoFar, company.id, ["revenue"]);
+    const cogs = sumEventAmounts(eventsSoFar, company.id, ["cogs"]);
+    const priorOpex = sumEventAmounts(eventsSoFar, company.id, ["payroll", "employeeMistake"]);
+    const pretaxIncome = revenue - cogs - priorOpex - overhead - totalDepreciation - totalInterest;
     if (pretaxIncome > 0) {
       const tax = pretaxIncome * CORPORATE_TAX_RATE;
       cash -= tax;

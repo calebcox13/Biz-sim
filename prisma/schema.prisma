@@ -3,8 +3,10 @@
 // This file grows one phase at a time (see docs/ARCHITECTURE.md §11 roadmap).
 // Phase 1 shipped the engine skeleton (user, save slot, game session,
 // economy, minimal company). Phase 2 added the financial model (loans,
-// depreciable fixed assets, transaction ledger). Phase 3 adds employees.
-// Customer/Competitor/etc. models land in their respective phases.
+// depreciable fixed assets, transaction ledger). Phase 3 added employees.
+// Phase 4 adds pricing and reviews — CustomerSegments are pure data
+// derived from industryId (see engine/market/segments.ts), not a table.
+// Competitor/etc. models land in their respective phases.
 
 generator client {
   provider = "prisma-client-js"
@@ -87,11 +89,13 @@ model Company {
   paidInCapital    Float       @default(0)
   retainedEarnings Float       @default(0)
   dailyOverhead    Float       @default(0)
+  price            Float       @default(0)
 
   loans        Loan[]
   fixedAssets  FixedAsset[]
   transactions Transaction[]
   employees    Employee[]
+  reviews      Review[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -176,6 +180,23 @@ model Employee {
   updatedAt DateTime @updatedAt
 
   @@index([companyId, status])
+}
+
+// Flavor-generated reviews from SalesSystem (docs/ARCHITECTURE.md §11
+// Phase 4) — not tied to a persistent NamedCustomer identity yet (see
+// §1's segment + sampled-individual-customer hybrid); that's a future
+// refinement once repeat-customer/loyalty tracking is worth the state.
+model Review {
+  id         String   @id @default(cuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  day        Int
+  authorName String
+  rating     Int
+  text       String
+  createdAt  DateTime @default(now())
+
+  @@index([companyId, day])
 }
 
 // The persisted subset of DomainEvent (docs/ARCHITECTURE.md §6) — the

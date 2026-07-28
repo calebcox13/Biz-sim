@@ -29,9 +29,12 @@ export interface Company {
    *  balance (Assets = Liabilities + paidInCapital + retainedEarnings). */
   retainedEarnings: number;
   /** Recurring daily overhead (rent/utilities/insurance placeholder,
-   *  industry-driven) accrued by FinanceSystem. Real cost-of-goods-sold
-   *  and revenue arrive with the sales system (Phase 4). */
+   *  industry-driven) accrued by FinanceSystem. */
   dailyOverhead: number;
+  /** Price for the company's one generic offering (see engine/market) —
+   *  player-set via actions/setPrice, defaults to the industry's
+   *  referencePrice at founding. */
+  price: number;
 }
 
 export type LoanStatus = "active" | "paidOff";

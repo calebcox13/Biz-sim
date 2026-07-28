@@ -8,7 +8,7 @@ and the phase-by-phase implementation roadmap).
 
 ## Status
 
-Phases 1–3 are implemented:
+Phases 1–4 are implemented:
 
 - **Phase 1 — engine skeleton**: a deterministic daily tick loop with a
   working `EconomySystem` (inflation/interest/unemployment with a
@@ -27,9 +27,17 @@ Phases 1–3 are implemented:
   skill/wage-expectation daily, rolls for mistakes and resignations, and
   accrues payroll — which flows into `FinanceSystem`'s tax calculation and
   gets its own income-statement line.
+- **Phase 4 — customers & market**: revenue finally enters the
+  simulation. Three generic customer segments (budget/mainstream/quality
+  -seeker), derived purely from industry data, decide daily demand via a
+  price/quality/reputation utility model; `SalesSystem` fulfills what
+  capacity (employee headcount) allows, generates revenue/COGS
+  transactions, drifts brand reputation toward the day's satisfaction, and
+  posts word-of-mouth reviews. Players set price; `FinanceSystem`'s tax
+  calculation now covers real revenue, not just expenses.
 
-Everything else in the roadmap (customers, competitors, marketing, supply
-chain, expansion, ...) is designed but not yet built.
+Everything else in the roadmap (competitors, marketing, supply chain,
+expansion, ...) is designed but not yet built.
 
 ## Getting started
 

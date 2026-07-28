@@ -10,10 +10,12 @@ import {
   fireEmployee as applyFireEmployee,
   generateCandidatePool,
   getBaseDailyOverhead,
+  getReferencePrice,
   giveRaise as applyGiveRaise,
   hireEmployee as applyHireEmployee,
   promoteEmployee as applyPromoteEmployee,
   purchaseEquipment as applyPurchaseEquipment,
+  setPrice as applySetPrice,
   takeLoan as applyTakeLoan,
   trainEmployee as applyTrainEmployee,
   type BalanceSheet,
@@ -39,6 +41,7 @@ import type {
   FixedAsset,
   GameSession,
   Loan,
+  Review,
   Transaction,
 } from "@prisma/client";
 
@@ -63,6 +66,7 @@ const PERSISTED_EVENT_TYPES = new Set<DomainEvent["type"]>([
   "employee.raiseRequested",
   "employee.promoted",
   "employee.trained",
+  "sales.priceChanged",
 ]);
 
 const DEFAULT_STARTING_CASH = 15_000;
@@ -99,6 +103,7 @@ export async function createGame(input: NewGameInput): Promise<GameSummary> {
   const seed = randomUUID();
   const startingCash = input.startingCash ?? DEFAULT_STARTING_CASH;
   const dailyOverhead = getBaseDailyOverhead(input.industryId);
+  const price = getReferencePrice(input.industryId);
 
   const gameSessionId = await prisma.$transaction(async (tx) => {
     // No slot-picker UI exists yet (that lands in Phase 10 — multiple save
@@ -130,6 +135,7 @@ export async function createGame(input: NewGameInput): Promise<GameSummary> {
         paidInCapital: startingCash,
         retainedEarnings: 0,
         dailyOverhead,
+        price,
       },
     });
 
@@ -182,6 +188,7 @@ function toEngineState(row: GameSessionWithRelations): GameState {
         paidInCapital: c.paidInCapital,
         retainedEarnings: c.retainedEarnings,
         dailyOverhead: c.dailyOverhead,
+        price: c.price,
       }),
     ),
     loans: row.companies.flatMap((c) =>
@@ -303,13 +310,20 @@ async function persistTransition(
       if (
         prior &&
         prior.cash === company.cash &&
-        prior.retainedEarnings === company.retainedEarnings
+        prior.retainedEarnings === company.retainedEarnings &&
+        prior.brandReputation === company.brandReputation &&
+        prior.price === company.price
       ) {
         continue;
       }
       await tx.company.update({
         where: { id: company.id },
-        data: { cash: company.cash, retainedEarnings: company.retainedEarnings },
+        data: {
+          cash: company.cash,
+          retainedEarnings: company.retainedEarnings,
+          brandReputation: company.brandReputation,
+          price: company.price,
+        },
       });
     }
 
@@ -441,6 +455,21 @@ async function persistTransition(
           amount: e.amount,
           cashImpact: e.cashImpact,
           memo: e.memo,
+        })),
+      });
+    }
+
+    const reviewEvents = events.filter(
+      (e): e is Extract<DomainEvent, { type: "sales.reviewPosted" }> => e.type === "sales.reviewPosted",
+    );
+    if (reviewEvents.length > 0) {
+      await tx.review.createMany({
+        data: reviewEvents.map((e) => ({
+          companyId: e.companyId,
+          day: e.day,
+          authorName: e.authorName,
+          rating: e.rating,
+          text: e.text,
         })),
       });
     }
@@ -658,6 +687,57 @@ export async function trainEmployee(input: TrainEmployeeServiceInput): Promise<A
   return { ...toSummary(input.gameSessionId, after), events };
 }
 
+export interface SetPriceServiceInput {
+  gameSessionId: string;
+  companyId: string;
+  newPrice: number;
+}
+
+export async function setPrice(input: SetPriceServiceInput): Promise<AdvanceDayResult> {
+  const row = await loadGameSession(input.gameSessionId);
+  const before = toEngineState(row);
+
+  const { state: after, events } = applySetPrice(before, {
+    companyId: input.companyId,
+    newPrice: input.newPrice,
+    day: before.day,
+  });
+
+  await persistTransition(input.gameSessionId, before, after, events);
+  return { ...toSummary(input.gameSessionId, after), events };
+}
+
+export interface ReviewDTO {
+  id: string;
+  companyId: string;
+  day: number;
+  authorName: string;
+  rating: number;
+  text: string;
+}
+
+function toReviewDTO(row: Review): ReviewDTO {
+  return {
+    id: row.id,
+    companyId: row.companyId,
+    day: row.day,
+    authorName: row.authorName,
+    rating: row.rating,
+    text: row.text,
+  };
+}
+
+const DEFAULT_REVIEW_LIMIT = 20;
+
+export async function getReviews(companyId: string, limit = DEFAULT_REVIEW_LIMIT): Promise<ReviewDTO[]> {
+  const rows = await prisma.review.findMany({
+    where: { companyId },
+    orderBy: { day: "desc" },
+    take: limit,
+  });
+  return rows.map(toReviewDTO);
+}
+
 function toTransactionLine(row: Transaction): TransactionLine {
   return {
     companyId: row.companyId,
@@ -709,6 +789,7 @@ export async function getBalanceSheet(companyId: string): Promise<BalanceSheet> 
     paidInCapital: company.paidInCapital,
     retainedEarnings: company.retainedEarnings,
     dailyOverhead: company.dailyOverhead,
+    price: company.price,
   };
 
   const loans: EngineLoan[] = company.loans.map((l) => ({

@@ -48,10 +48,30 @@ export { promoteEmployee } from "@/engine/actions/promoteEmployee";
 export type { PromoteEmployeeInput } from "@/engine/actions/promoteEmployee";
 export { trainEmployee } from "@/engine/actions/trainEmployee";
 export type { TrainEmployeeInput } from "@/engine/actions/trainEmployee";
+export { setPrice } from "@/engine/actions/setPrice";
+export type { SetPriceInput } from "@/engine/actions/setPrice";
 export type { ActionResult } from "@/engine/actions/types";
 
 export { generateCandidatePool } from "@/engine/labor/candidates";
 export type { CandidateProfile } from "@/engine/labor/candidates";
 
-export { INDUSTRY_OPTIONS, getBaseDailyOverhead } from "@/engine/data/industries";
+export {
+  INDUSTRY_OPTIONS,
+  getBaseDailyOverhead,
+  getReferencePrice,
+  getBaseCogsRatio,
+} from "@/engine/data/industries";
 export type { IndustryOption } from "@/engine/data/industries";
+
+export { SEGMENT_ARCHETYPES, BASE_ADDRESSABLE_POPULATION, segmentReferencePrice } from "@/engine/market/segments";
+export type { CustomerSegment } from "@/engine/market/segments";
+export {
+  computeCompanyQuality,
+  computeCapacity,
+  computeConversionProbability,
+  computeSatisfaction,
+  estimateSegmentDemand,
+} from "@/engine/market/demand";
+export type { SegmentDemandEstimate } from "@/engine/market/demand";
+export { ratingFromSatisfaction, generateReview } from "@/engine/market/reviews";
+export type { ReviewRating, GeneratedReview } from "@/engine/market/reviews";

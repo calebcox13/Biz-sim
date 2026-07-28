@@ -17,8 +17,10 @@ export function useAdvanceDayMutation(gameSessionId: string) {
     onSuccess: (result) => {
       queryClient.setQueryData(["game", gameSessionId], result);
       // Advancing days changes transaction history and asset/loan state,
-      // so every finance statement for this session is now stale.
+      // so every finance statement and review feed for this session is
+      // now stale.
       queryClient.invalidateQueries({ queryKey: ["finance", gameSessionId] });
+      queryClient.invalidateQueries({ queryKey: ["reviews", gameSessionId] });
     },
   });
 }

@@ -9,14 +9,23 @@ import type { Employee, GameState } from "@/engine/state/types";
 
 const COMPANY_ID = "co_test";
 
+/** This file tests EmployeeSystem mechanics in isolation. Priced this
+ *  high, SalesSystem's demand rounds to 0 every day (see
+ *  market/demand.ts), so revenue/cogs never enter the picture. */
+const NO_DEMAND_PRICE = 1_000_000_000;
+
 function newState(startingCash = 100_000): GameState {
-  return createInitialState({
+  const state = createInitialState({
     seed: "employee-system-test",
     playerCompanyId: COMPANY_ID,
     companyName: "Test Co",
     industryId: "window-cleaning",
     startingCash,
   });
+  return {
+    ...state,
+    companies: state.companies.map((c) => ({ ...c, price: NO_DEMAND_PRICE })),
+  };
 }
 
 function candidate(overrides: Partial<CandidateProfile> = {}): CandidateProfile {

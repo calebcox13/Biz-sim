@@ -10,10 +10,12 @@ import { useDashboardUiStore, type AdvanceStep } from "@/stores/dashboardUiStore
 import { EconomyChart, type EconomyChartPoint } from "@/features/dashboard/components/EconomyChart";
 import { FinancePanel } from "@/features/finance/components/FinancePanel";
 import { EmployeesPanel } from "@/features/employees/components/EmployeesPanel";
+import { MarketPanel } from "@/features/market/components/MarketPanel";
+import type { SalesChartPoint } from "@/features/market/components/SalesChart";
 import { clsx } from "@/lib/clsx";
 
 const ADVANCE_STEPS: AdvanceStep[] = [1, 7, 30];
-const TABS = ["Overview", "Finance", "Employees"] as const;
+const TABS = ["Overview", "Finance", "Employees", "Market"] as const;
 type Tab = (typeof TABS)[number];
 
 export function Dashboard({ gameSessionId }: { gameSessionId: string }) {
@@ -22,6 +24,7 @@ export function Dashboard({ gameSessionId }: { gameSessionId: string }) {
   const advanceStep = useDashboardUiStore((s) => s.advanceStep);
   const setAdvanceStep = useDashboardUiStore((s) => s.setAdvanceStep);
   const [history, setHistory] = useState<EconomyChartPoint[]>([]);
+  const [salesHistory, setSalesHistory] = useState<SalesChartPoint[]>([]);
   const [tab, setTab] = useState<Tab>("Overview");
 
   if (gameQuery.isPending) {
@@ -49,6 +52,14 @@ export function Dashboard({ gameSessionId }: { gameSessionId: string }) {
         unemploymentRate: e.unemploymentRate,
       }));
     setHistory((prev) => [...prev, ...points]);
+
+    const salesPoints = result.events
+      .filter(
+        (e): e is Extract<typeof e, { type: "sales.daySummary" }> =>
+          e.type === "sales.daySummary" && e.companyId === player?.id,
+      )
+      .map((e) => ({ day: e.day, demand: e.demand, fulfilled: e.fulfilled, revenue: e.revenue }));
+    setSalesHistory((prev) => [...prev, ...salesPoints]);
   }
 
   return (
@@ -133,6 +144,17 @@ export function Dashboard({ gameSessionId }: { gameSessionId: string }) {
           gameSessionId={gameSessionId}
           companyId={player.id}
           employees={playerEmployees}
+        />
+      )}
+
+      {tab === "Market" && player && (
+        <MarketPanel
+          gameSessionId={gameSessionId}
+          companyId={player.id}
+          currentPrice={player.price}
+          industryId={player.industryId}
+          brandReputation={player.brandReputation}
+          salesHistory={salesHistory}
         />
       )}
 
