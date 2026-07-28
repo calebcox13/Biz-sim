@@ -64,6 +64,34 @@ export interface FixedAsset {
   accumulatedDepreciation: number;
 }
 
+export type EmployeeStatus = "active" | "resigned" | "fired";
+
+/** Small, data-driven behavior modifiers (see systems/employeeSystem.ts) —
+ *  not a full Big-Five model, just enough variety that employees don't all
+ *  behave identically. Relationships/career-goal modeling (docs/
+ *  ARCHITECTURE.md §3) stays out of scope until a later phase. */
+export type PersonalityArchetype = "diligent" | "ambitious" | "sociable" | "steady" | "restless";
+
+export interface Employee {
+  id: string;
+  companyId: string;
+  name: string;
+  role: string;
+  skill: number; // 0..100, aggregate proficiency (per-skill breakdown arrives with Phase 11 IndustryDefinition)
+  experienceDays: number;
+  personality: PersonalityArchetype;
+  ambition: number; // 0..100
+  reliability: number; // 0..100, inversely drives mistake probability
+  happiness: number; // 0..100
+  stress: number; // 0..100
+  burnout: number; // 0..100
+  loyalty: number; // 0..100, drives resistance to resigning
+  wage: number; // daily wage, accrued as payroll by FinanceSystem
+  wageExpectation: number; // daily; drifts with inflation, tenure/skill growth, and labor-market tightness
+  hiredDay: number;
+  status: EmployeeStatus;
+}
+
 export interface GameState {
   day: number;
   /** Serialized SeededRng state — snapshotted every tick so a resumed save
@@ -73,4 +101,5 @@ export interface GameState {
   companies: Company[];
   loans: Loan[];
   fixedAssets: FixedAsset[];
+  employees: Employee[];
 }

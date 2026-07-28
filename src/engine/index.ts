@@ -9,6 +9,9 @@ export type {
   Loan,
   LoanStatus,
   FixedAsset,
+  Employee,
+  EmployeeStatus,
+  PersonalityArchetype,
 } from "@/engine/state/types";
 export type { DomainEvent } from "@/engine/events/types";
 export { createInitialState, DEFAULT_ECONOMY } from "@/engine/state/createInitialState";
@@ -35,7 +38,20 @@ export { takeLoan } from "@/engine/actions/takeLoan";
 export type { TakeLoanInput } from "@/engine/actions/takeLoan";
 export { purchaseEquipment } from "@/engine/actions/purchaseEquipment";
 export type { PurchaseEquipmentInput } from "@/engine/actions/purchaseEquipment";
+export { hireEmployee } from "@/engine/actions/hireEmployee";
+export type { HireEmployeeInput } from "@/engine/actions/hireEmployee";
+export { fireEmployee } from "@/engine/actions/fireEmployee";
+export type { FireEmployeeInput } from "@/engine/actions/fireEmployee";
+export { giveRaise } from "@/engine/actions/giveRaise";
+export type { GiveRaiseInput } from "@/engine/actions/giveRaise";
+export { promoteEmployee } from "@/engine/actions/promoteEmployee";
+export type { PromoteEmployeeInput } from "@/engine/actions/promoteEmployee";
+export { trainEmployee } from "@/engine/actions/trainEmployee";
+export type { TrainEmployeeInput } from "@/engine/actions/trainEmployee";
 export type { ActionResult } from "@/engine/actions/types";
+
+export { generateCandidatePool } from "@/engine/labor/candidates";
+export type { CandidateProfile } from "@/engine/labor/candidates";
 
 export { INDUSTRY_OPTIONS, getBaseDailyOverhead } from "@/engine/data/industries";
 export type { IndustryOption } from "@/engine/data/industries";

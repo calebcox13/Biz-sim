@@ -26,7 +26,12 @@ export function createInitialState(options: NewGameOptions): GameState {
   return {
     day: 0,
     rngState: options.seed,
-    economy: DEFAULT_ECONOMY,
+    // Spread into a fresh object — DEFAULT_ECONOMY is a shared module-level
+    // constant, and every system treats state as immutable, only ever
+    // replacing it with a new object. Returning the shared reference here
+    // would let one save's in-place mutation (accidental or otherwise)
+    // leak into every other save built from the same default.
+    economy: { ...DEFAULT_ECONOMY },
     companies: [
       {
         id: options.playerCompanyId,
@@ -44,5 +49,6 @@ export function createInitialState(options: NewGameOptions): GameState {
     ],
     loans: [],
     fixedAssets: [],
+    employees: [],
   };
 }

@@ -41,6 +41,7 @@ export function FinancePanel({
         { label: "Revenue", value: incomeStatement.data.revenue },
         { label: "COGS", value: -incomeStatement.data.cogs },
         { label: "Gross profit", value: incomeStatement.data.grossProfit, emphasis: true },
+        { label: "Payroll", value: -incomeStatement.data.payroll },
         { label: "Operating expenses", value: -incomeStatement.data.operatingExpenses },
         { label: "Depreciation", value: -incomeStatement.data.depreciation },
         { label: "Operating income (EBIT)", value: incomeStatement.data.operatingIncome, emphasis: true },

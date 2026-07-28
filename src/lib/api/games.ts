@@ -1,6 +1,6 @@
 // Thin fetch client shared by the dashboard and new-game features. Type-only
 // imports from the engine keep the client bundle free of any server code.
-import type { Company, DomainEvent, EconomyState, FixedAsset, Loan } from "@/engine";
+import type { Company, DomainEvent, EconomyState, Employee, FixedAsset, Loan } from "@/engine";
 
 export interface GameSummaryDTO {
   gameSessionId: string;
@@ -9,6 +9,7 @@ export interface GameSummaryDTO {
   companies: Company[];
   loans: Loan[];
   fixedAssets: FixedAsset[];
+  employees: Employee[];
 }
 
 export interface AdvanceDayResultDTO extends GameSummaryDTO {

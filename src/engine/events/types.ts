@@ -69,6 +69,78 @@ export interface FinanceCashNegativeEvent {
   cash: number;
 }
 
+export interface EmployeeHiredEvent {
+  type: "employee.hired";
+  day: number;
+  companyId: string;
+  employeeId: string;
+  name: string;
+  role: string;
+  wage: number;
+}
+
+export interface EmployeeFiredEvent {
+  type: "employee.fired";
+  day: number;
+  companyId: string;
+  employeeId: string;
+  name: string;
+}
+
+export interface EmployeeResignedEvent {
+  type: "employee.resigned";
+  day: number;
+  companyId: string;
+  employeeId: string;
+  name: string;
+}
+
+export interface EmployeeMistakeMadeEvent {
+  type: "employee.mistakeMade";
+  day: number;
+  companyId: string;
+  employeeId: string;
+  name: string;
+  cost: number;
+}
+
+export interface EmployeeRaiseGivenEvent {
+  type: "employee.raiseGiven";
+  day: number;
+  companyId: string;
+  employeeId: string;
+  newWage: number;
+}
+
+/** Signal-only: the employee is unhappy about pay and more likely to
+ *  resign, but nothing changes automatically — the player decides whether
+ *  to respond with a raise (docs/ARCHITECTURE.md §11 Phase 3 "negotiate
+ *  raises"). No pending-request state is persisted. */
+export interface EmployeeRaiseRequestedEvent {
+  type: "employee.raiseRequested";
+  day: number;
+  companyId: string;
+  employeeId: string;
+  name: string;
+}
+
+export interface EmployeePromotedEvent {
+  type: "employee.promoted";
+  day: number;
+  companyId: string;
+  employeeId: string;
+  newRole: string;
+  newWage: number;
+}
+
+export interface EmployeeTrainedEvent {
+  type: "employee.trained";
+  day: number;
+  companyId: string;
+  employeeId: string;
+  skillGain: number;
+}
+
 export type DomainEvent =
   | EconomyRateUpdatedEvent
   | EconomyCyclePhaseChangedEvent
@@ -76,4 +148,12 @@ export type DomainEvent =
   | FinanceLoanTakenEvent
   | FinanceLoanPaidOffEvent
   | FinanceEquipmentPurchasedEvent
-  | FinanceCashNegativeEvent;
+  | FinanceCashNegativeEvent
+  | EmployeeHiredEvent
+  | EmployeeFiredEvent
+  | EmployeeResignedEvent
+  | EmployeeMistakeMadeEvent
+  | EmployeeRaiseGivenEvent
+  | EmployeeRaiseRequestedEvent
+  | EmployeePromotedEvent
+  | EmployeeTrainedEvent;

@@ -7,24 +7,35 @@ import {
   buildIncomeStatement,
   computeLoanOfferRate,
   DEFAULT_ECONOMY,
+  fireEmployee as applyFireEmployee,
+  generateCandidatePool,
   getBaseDailyOverhead,
+  giveRaise as applyGiveRaise,
+  hireEmployee as applyHireEmployee,
+  promoteEmployee as applyPromoteEmployee,
   purchaseEquipment as applyPurchaseEquipment,
   takeLoan as applyTakeLoan,
+  trainEmployee as applyTrainEmployee,
   type BalanceSheet,
+  type CandidateProfile,
   type CashFlowStatement,
   type Company as EngineCompany,
   type CyclePhase,
   type DomainEvent,
+  type Employee as EngineEmployee,
+  type EmployeeStatus,
   type FixedAsset as EngineFixedAsset,
   type GameState,
   type IncomeStatement,
   type Loan as EngineLoan,
   type LoanStatus,
+  type PersonalityArchetype,
   type TransactionLine,
 } from "@/engine";
 import type {
   Company,
   EconomyState,
+  Employee,
   FixedAsset,
   GameSession,
   Loan,
@@ -44,6 +55,14 @@ const PERSISTED_EVENT_TYPES = new Set<DomainEvent["type"]>([
   "finance.loanPaidOff",
   "finance.equipmentPurchased",
   "finance.cashNegative",
+  "employee.hired",
+  "employee.fired",
+  "employee.resigned",
+  "employee.mistakeMade",
+  "employee.raiseGiven",
+  "employee.raiseRequested",
+  "employee.promoted",
+  "employee.trained",
 ]);
 
 const DEFAULT_STARTING_CASH = 15_000;
@@ -64,6 +83,7 @@ export interface GameSummary {
   companies: EngineCompany[];
   loans: EngineLoan[];
   fixedAssets: EngineFixedAsset[];
+  employees: EngineEmployee[];
 }
 
 export interface AdvanceDayResult extends GameSummary {
@@ -132,7 +152,7 @@ export async function createGame(input: NewGameInput): Promise<GameSummary> {
 
 type GameSessionWithRelations = GameSession & {
   economy: EconomyState | null;
-  companies: (Company & { loans: Loan[]; fixedAssets: FixedAsset[] })[];
+  companies: (Company & { loans: Loan[]; fixedAssets: FixedAsset[]; employees: Employee[] })[];
 };
 
 function toEngineState(row: GameSessionWithRelations): GameState {
@@ -193,13 +213,39 @@ function toEngineState(row: GameSessionWithRelations): GameState {
         }),
       ),
     ),
+    employees: row.companies.flatMap((c) => c.employees.map(toEngineEmployee)),
+  };
+}
+
+function toEngineEmployee(e: Employee): EngineEmployee {
+  return {
+    id: e.id,
+    companyId: e.companyId,
+    name: e.name,
+    role: e.role,
+    skill: e.skill,
+    experienceDays: e.experienceDays,
+    personality: e.personality as PersonalityArchetype,
+    ambition: e.ambition,
+    reliability: e.reliability,
+    happiness: e.happiness,
+    stress: e.stress,
+    burnout: e.burnout,
+    loyalty: e.loyalty,
+    wage: e.wage,
+    wageExpectation: e.wageExpectation,
+    hiredDay: e.hiredDay,
+    status: e.status as EmployeeStatus,
   };
 }
 
 async function loadGameSession(gameSessionId: string): Promise<GameSessionWithRelations> {
   return prisma.gameSession.findUniqueOrThrow({
     where: { id: gameSessionId },
-    include: { economy: true, companies: { include: { loans: true, fixedAssets: true } } },
+    include: {
+      economy: true,
+      companies: { include: { loans: true, fixedAssets: true, employees: true } },
+    },
   });
 }
 
@@ -211,6 +257,7 @@ function toSummary(gameSessionId: string, state: GameState): GameSummary {
     companies: state.companies,
     loans: state.loans,
     fixedAssets: state.fixedAssets,
+    employees: state.employees,
   };
 }
 
@@ -319,6 +366,68 @@ async function persistTransition(
       }
     }
 
+    const beforeEmployeeIds = new Set(before.employees.map((e) => e.id));
+    for (const employee of after.employees) {
+      if (beforeEmployeeIds.has(employee.id)) {
+        const prior = before.employees.find((e) => e.id === employee.id)!;
+        if (
+          prior.role === employee.role &&
+          prior.skill === employee.skill &&
+          prior.experienceDays === employee.experienceDays &&
+          prior.ambition === employee.ambition &&
+          prior.reliability === employee.reliability &&
+          prior.happiness === employee.happiness &&
+          prior.stress === employee.stress &&
+          prior.burnout === employee.burnout &&
+          prior.loyalty === employee.loyalty &&
+          prior.wage === employee.wage &&
+          prior.wageExpectation === employee.wageExpectation &&
+          prior.status === employee.status
+        ) {
+          continue;
+        }
+        await tx.employee.update({
+          where: { id: employee.id },
+          data: {
+            role: employee.role,
+            skill: employee.skill,
+            experienceDays: employee.experienceDays,
+            ambition: employee.ambition,
+            reliability: employee.reliability,
+            happiness: employee.happiness,
+            stress: employee.stress,
+            burnout: employee.burnout,
+            loyalty: employee.loyalty,
+            wage: employee.wage,
+            wageExpectation: employee.wageExpectation,
+            status: employee.status,
+          },
+        });
+      } else {
+        await tx.employee.create({
+          data: {
+            id: employee.id,
+            companyId: employee.companyId,
+            name: employee.name,
+            role: employee.role,
+            skill: employee.skill,
+            experienceDays: employee.experienceDays,
+            personality: employee.personality,
+            ambition: employee.ambition,
+            reliability: employee.reliability,
+            happiness: employee.happiness,
+            stress: employee.stress,
+            burnout: employee.burnout,
+            loyalty: employee.loyalty,
+            wage: employee.wage,
+            wageExpectation: employee.wageExpectation,
+            hiredDay: employee.hiredDay,
+            status: employee.status,
+          },
+        });
+      }
+    }
+
     const transactionEvents = events.filter(
       (e): e is Extract<DomainEvent, { type: "finance.transactionRecorded" }> =>
         e.type === "finance.transactionRecorded",
@@ -415,6 +524,135 @@ export async function buyEquipment(input: BuyEquipmentInput): Promise<AdvanceDay
     },
     randomUUID(),
   );
+
+  await persistTransition(input.gameSessionId, before, after, events);
+  return { ...toSummary(input.gameSessionId, after), events };
+}
+
+const DEFAULT_CANDIDATE_POOL_SIZE = 5;
+
+/** Deterministic from current state — never mutates anything (docs/
+ *  engine/labor/candidates.ts). Safe to call as often as the player wants
+ *  to "check the job market"; the pool only changes when the day advances. */
+export async function getCandidatePool(
+  gameSessionId: string,
+  role: string,
+  count = DEFAULT_CANDIDATE_POOL_SIZE,
+): Promise<CandidateProfile[]> {
+  const row = await loadGameSession(gameSessionId);
+  const state = toEngineState(row);
+  return generateCandidatePool(state, role, count);
+}
+
+export interface HireEmployeeServiceInput {
+  gameSessionId: string;
+  companyId: string;
+  candidate: CandidateProfile;
+  offeredWage: number;
+}
+
+export async function hireEmployee(input: HireEmployeeServiceInput): Promise<AdvanceDayResult> {
+  const row = await loadGameSession(input.gameSessionId);
+  const before = toEngineState(row);
+
+  const { state: after, events } = applyHireEmployee(
+    before,
+    {
+      companyId: input.companyId,
+      candidate: input.candidate,
+      offeredWage: input.offeredWage,
+      day: before.day,
+    },
+    randomUUID(),
+  );
+
+  await persistTransition(input.gameSessionId, before, after, events);
+  return { ...toSummary(input.gameSessionId, after), events };
+}
+
+export interface FireEmployeeServiceInput {
+  gameSessionId: string;
+  companyId: string;
+  employeeId: string;
+}
+
+export async function fireEmployee(input: FireEmployeeServiceInput): Promise<AdvanceDayResult> {
+  const row = await loadGameSession(input.gameSessionId);
+  const before = toEngineState(row);
+
+  const { state: after, events } = applyFireEmployee(before, {
+    companyId: input.companyId,
+    employeeId: input.employeeId,
+    day: before.day,
+  });
+
+  await persistTransition(input.gameSessionId, before, after, events);
+  return { ...toSummary(input.gameSessionId, after), events };
+}
+
+export interface GiveRaiseServiceInput {
+  gameSessionId: string;
+  companyId: string;
+  employeeId: string;
+  newWage: number;
+}
+
+export async function giveRaise(input: GiveRaiseServiceInput): Promise<AdvanceDayResult> {
+  const row = await loadGameSession(input.gameSessionId);
+  const before = toEngineState(row);
+
+  const { state: after, events } = applyGiveRaise(before, {
+    companyId: input.companyId,
+    employeeId: input.employeeId,
+    newWage: input.newWage,
+    day: before.day,
+  });
+
+  await persistTransition(input.gameSessionId, before, after, events);
+  return { ...toSummary(input.gameSessionId, after), events };
+}
+
+export interface PromoteEmployeeServiceInput {
+  gameSessionId: string;
+  companyId: string;
+  employeeId: string;
+  newRole: string;
+  newWage: number;
+}
+
+export async function promoteEmployee(input: PromoteEmployeeServiceInput): Promise<AdvanceDayResult> {
+  const row = await loadGameSession(input.gameSessionId);
+  const before = toEngineState(row);
+
+  const { state: after, events } = applyPromoteEmployee(before, {
+    companyId: input.companyId,
+    employeeId: input.employeeId,
+    newRole: input.newRole,
+    newWage: input.newWage,
+    day: before.day,
+  });
+
+  await persistTransition(input.gameSessionId, before, after, events);
+  return { ...toSummary(input.gameSessionId, after), events };
+}
+
+export interface TrainEmployeeServiceInput {
+  gameSessionId: string;
+  companyId: string;
+  employeeId: string;
+  cost: number;
+}
+
+export async function trainEmployee(input: TrainEmployeeServiceInput): Promise<AdvanceDayResult> {
+  const row = await loadGameSession(input.gameSessionId);
+  const before = toEngineState(row);
+
+  const { state: after, events } = applyTrainEmployee(before, {
+    companyId: input.companyId,
+    employeeId: input.employeeId,
+    cost: input.cost,
+    day: before.day,
+  });
 
   await persistTransition(input.gameSessionId, before, after, events);
   return { ...toSummary(input.gameSessionId, after), events };

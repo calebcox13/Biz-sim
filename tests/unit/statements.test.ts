@@ -53,6 +53,23 @@ describe("buildIncomeStatement", () => {
     expect(statement.operatingExpenses).toBe(30);
   });
 
+  it("breaks payroll out as its own line, separate from other opex", () => {
+    const lines: TransactionLine[] = [
+      line({ category: "revenue", amount: 2000, cashImpact: 2000 }),
+      line({ category: "payroll", amount: 600, cashImpact: -600 }),
+      line({ category: "operatingExpense", amount: 100, cashImpact: -100 }),
+      line({ category: "employeeMistake", amount: 50, cashImpact: -50 }),
+      line({ category: "training", amount: 75, cashImpact: -75 }),
+    ];
+
+    const statement = buildIncomeStatement(COMPANY_ID, lines, 1, 1);
+
+    expect(statement.payroll).toBe(600);
+    // employeeMistake + training fold into the generic opex bucket, not payroll.
+    expect(statement.operatingExpenses).toBe(225); // 100 + 50 + 75
+    expect(statement.operatingIncome).toBe(2000 - 600 - 225); // grossProfit - payroll - opex
+  });
+
   it("ignores transactions belonging to a different company", () => {
     const lines: TransactionLine[] = [
       line({ companyId: "other-co", category: "revenue", amount: 5000 }),
@@ -79,6 +96,18 @@ describe("buildCashFlowStatement", () => {
     expect(cf.investingCashFlow).toBe(-2000);
     expect(cf.financingCashFlow).toBe(4950);
     expect(cf.netCashChange).toBe(400 - 2000 + 4950);
+  });
+
+  it("treats payroll and employee mistakes as operating cash flow", () => {
+    const lines: TransactionLine[] = [
+      line({ category: "revenue", amount: 1000, cashImpact: 1000 }),
+      line({ category: "payroll", amount: 300, cashImpact: -300 }),
+      line({ category: "employeeMistake", amount: 40, cashImpact: -40 }),
+      line({ category: "training", amount: 60, cashImpact: -60 }),
+    ];
+
+    const cf = buildCashFlowStatement(COMPANY_ID, lines, 1, 1);
+    expect(cf.operatingCashFlow).toBe(600); // 1000 - 300 - 40 - 60
   });
 });
 

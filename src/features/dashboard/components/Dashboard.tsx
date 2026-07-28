@@ -9,10 +9,11 @@ import { useAdvanceDayMutation, useGameQuery } from "@/features/dashboard/api/us
 import { useDashboardUiStore, type AdvanceStep } from "@/stores/dashboardUiStore";
 import { EconomyChart, type EconomyChartPoint } from "@/features/dashboard/components/EconomyChart";
 import { FinancePanel } from "@/features/finance/components/FinancePanel";
+import { EmployeesPanel } from "@/features/employees/components/EmployeesPanel";
 import { clsx } from "@/lib/clsx";
 
 const ADVANCE_STEPS: AdvanceStep[] = [1, 7, 30];
-const TABS = ["Overview", "Finance"] as const;
+const TABS = ["Overview", "Finance", "Employees"] as const;
 type Tab = (typeof TABS)[number];
 
 export function Dashboard({ gameSessionId }: { gameSessionId: string }) {
@@ -35,6 +36,7 @@ export function Dashboard({ gameSessionId }: { gameSessionId: string }) {
   const player = game.companies.find((c) => c.isPlayer);
   const playerLoans = game.loans.filter((l) => l.companyId === player?.id);
   const playerAssets = game.fixedAssets.filter((a) => a.companyId === player?.id);
+  const playerEmployees = game.employees.filter((e) => e.companyId === player?.id);
 
   async function handleAdvance() {
     const result = await advanceDay.mutateAsync(advanceStep);
@@ -123,6 +125,14 @@ export function Dashboard({ gameSessionId }: { gameSessionId: string }) {
           currentInterestRate={game.economy.interestRate}
           loans={playerLoans}
           fixedAssets={playerAssets}
+        />
+      )}
+
+      {tab === "Employees" && player && (
+        <EmployeesPanel
+          gameSessionId={gameSessionId}
+          companyId={player.id}
+          employees={playerEmployees}
         />
       )}
 

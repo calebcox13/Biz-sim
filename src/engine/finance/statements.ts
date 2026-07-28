@@ -14,6 +14,9 @@ export interface IncomeStatement {
   revenue: number;
   cogs: number;
   grossProfit: number;
+  payroll: number;
+  /** Overhead + employee mistakes + training spend — everything opex that
+   *  isn't payroll (docs/ARCHITECTURE.md §11 Phase 3). */
   operatingExpenses: number;
   depreciation: number;
   operatingIncome: number; // EBIT
@@ -50,6 +53,22 @@ function sumByCategory(lines: readonly TransactionLine[], category: TransactionC
   return lines.filter((l) => l.category === category).reduce((sum, l) => sum + l.amount, 0);
 }
 
+function sumByCategories(
+  lines: readonly TransactionLine[],
+  categories: readonly TransactionCategory[],
+): number {
+  const set = new Set(categories);
+  return lines.filter((l) => set.has(l.category)).reduce((sum, l) => sum + l.amount, 0);
+}
+
+/** Everything opex that isn't payroll — overhead, employee mistakes, and
+ *  training spend all read as one "operating expenses" line. */
+const NON_PAYROLL_OPEX_CATEGORIES: readonly TransactionCategory[] = [
+  "operatingExpense",
+  "employeeMistake",
+  "training",
+];
+
 export function buildIncomeStatement(
   companyId: string,
   lines: readonly TransactionLine[],
@@ -62,13 +81,14 @@ export function buildIncomeStatement(
 
   const revenue = sumByCategory(inPeriod, "revenue");
   const cogs = sumByCategory(inPeriod, "cogs");
-  const operatingExpenses = sumByCategory(inPeriod, "operatingExpense");
+  const payroll = sumByCategory(inPeriod, "payroll");
+  const operatingExpenses = sumByCategories(inPeriod, NON_PAYROLL_OPEX_CATEGORIES);
   const depreciation = sumByCategory(inPeriod, "depreciation");
   const interestExpense = sumByCategory(inPeriod, "interestExpense");
   const taxExpense = sumByCategory(inPeriod, "taxExpense");
 
   const grossProfit = revenue - cogs;
-  const operatingIncome = grossProfit - operatingExpenses - depreciation;
+  const operatingIncome = grossProfit - payroll - operatingExpenses - depreciation;
   const pretaxIncome = operatingIncome - interestExpense;
   const netIncome = pretaxIncome - taxExpense;
 
@@ -79,6 +99,7 @@ export function buildIncomeStatement(
     revenue,
     cogs,
     grossProfit,
+    payroll,
     operatingExpenses,
     depreciation,
     operatingIncome,
@@ -125,6 +146,9 @@ const OPERATING_CATEGORIES: readonly TransactionCategory[] = [
   "revenue",
   "cogs",
   "operatingExpense",
+  "payroll",
+  "employeeMistake",
+  "training",
   "depreciation",
   "interestExpense",
   "taxExpense",

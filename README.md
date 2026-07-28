@@ -8,7 +8,7 @@ and the phase-by-phase implementation roadmap).
 
 ## Status
 
-Phases 1–2 are implemented:
+Phases 1–3 are implemented:
 
 - **Phase 1 — engine skeleton**: a deterministic daily tick loop with a
   working `EconomySystem` (inflation/interest/unemployment with a
@@ -20,9 +20,16 @@ Phases 1–2 are implemented:
   loans (priced off the live economy interest rate) and buy depreciable
   equipment. The balance sheet invariant (Assets = Liabilities + Equity) is
   enforced by construction and covered by a dedicated test.
+- **Phase 3 — employees**: a deterministic labor market (candidate pools
+  generated from a forked, non-committing RNG, priced off the live
+  unemployment rate) backs hire/fire/raise/promote/train actions.
+  `EmployeeSystem` drifts each employee's stress/happiness/burnout/loyalty/
+  skill/wage-expectation daily, rolls for mistakes and resignations, and
+  accrues payroll — which flows into `FinanceSystem`'s tax calculation and
+  gets its own income-statement line.
 
-Everything else in the roadmap (employees, customers, competitors,
-marketing, supply chain, expansion, ...) is designed but not yet built.
+Everything else in the roadmap (customers, competitors, marketing, supply
+chain, expansion, ...) is designed but not yet built.
 
 ## Getting started
 

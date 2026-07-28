@@ -7,6 +7,7 @@
 
 import type { CyclePhase, EconomyState, GameState } from "@/engine/state/types";
 import type { System } from "@/engine/systems/types";
+import { clamp } from "@/engine/lib/math";
 
 interface PhaseParams {
   inflationTarget: number;
@@ -63,10 +64,6 @@ const BOUNDS = {
   unemploymentRate: [0.02, 0.25] as const,
 };
 
-function clamp(value: number, [min, max]: readonly [number, number]): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 function reviseRate(current: number, target: number, rng: { nextGaussian: (m?: number, s?: number) => number }): number {
   const drift = REVERSION_SPEED * (target - current);
   const noise = rng.nextGaussian(0, NOISE_STD_DEV);
@@ -91,15 +88,15 @@ export const economySystem: System = (state, ctx, rng) => {
   const nextEconomy: EconomyState = {
     inflationRate: clamp(
       reviseRate(prev.inflationRate, activeParams.inflationTarget, rng),
-      BOUNDS.inflationRate,
+      ...BOUNDS.inflationRate,
     ),
     interestRate: clamp(
       reviseRate(prev.interestRate, activeParams.interestTarget, rng),
-      BOUNDS.interestRate,
+      ...BOUNDS.interestRate,
     ),
     unemploymentRate: clamp(
       reviseRate(prev.unemploymentRate, activeParams.unemploymentTarget, rng),
-      BOUNDS.unemploymentRate,
+      ...BOUNDS.unemploymentRate,
     ),
     cyclePhase: phase,
     cycleDayInPhase,

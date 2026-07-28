@@ -1,14 +1,24 @@
 // FinanceSystem: daily overhead accrual, straight-line depreciation, loan
 // servicing (interest/principal split via the amortization schedule fixed
 // at origination), and flat-rate tax on positive pretax income. Runs after
-// EconomySystem so later phases (marketing/sales/etc.) can slot in between
-// and still have their revenue/expense transactions land here before tax
-// is computed for the day (docs/ARCHITECTURE.md §5 pipeline order).
+// EconomySystem and EmployeeSystem so later phases (marketing/sales/etc.)
+// can slot in between and still have their revenue/expense transactions
+// land here before tax is computed for the day (docs/ARCHITECTURE.md §5
+// pipeline order).
 //
 // Revenue and COGS are always zero until the sales system (Phase 4) starts
 // emitting those transaction categories — this system's job is the
 // financial *machinery* (ledger, depreciation, loan amortization, tax),
 // not inventing revenue that doesn't exist yet.
+//
+// Tax only counts *tick-based* accruals as deductible (overhead,
+// depreciation, interest, payroll, employee mistakes — everything
+// EmployeeSystem emitted earlier this same tick, read via eventsSoFar).
+// Player actions that happen between ticks (equipment purchases, training,
+// loan originations) aren't folded into that day's tax calc, same
+// simplification already made for equipment purchases in Phase 2 — the
+// income statement still reports them correctly as period expenses, only
+// the same-day tax accrual treats them as outside its scope.
 
 import type { Company, FixedAsset, GameState, Loan, LoanStatus } from "@/engine/state/types";
 import type { DomainEvent } from "@/engine/events/types";
@@ -21,6 +31,9 @@ const CORPORATE_TAX_RATE = 0.21;
  *  point noise from repeated interest/principal splits). */
 const LOAN_PAID_OFF_EPSILON = 0.005;
 
+/** Tick-emitted expense categories folded into the same-day tax calc. */
+const TAX_DEDUCTIBLE_FROM_EVENTS: readonly TransactionCategory[] = ["payroll", "employeeMistake"];
+
 function transactionEvent(
   day: number,
   companyId: string,
@@ -32,7 +45,20 @@ function transactionEvent(
   return { type: "finance.transactionRecorded", day, companyId, category, amount, cashImpact, memo };
 }
 
-export const financeSystem: System = (state, ctx) => {
+function sumPriorExpenseEvents(
+  eventsSoFar: readonly DomainEvent[],
+  companyId: string,
+): number {
+  const categories = new Set(TAX_DEDUCTIBLE_FROM_EVENTS);
+  return eventsSoFar
+    .filter(
+      (e): e is Extract<DomainEvent, { type: "finance.transactionRecorded" }> =>
+        e.type === "finance.transactionRecorded" && e.companyId === companyId && categories.has(e.category),
+    )
+    .reduce((sum, e) => sum + e.amount, 0);
+}
+
+export const financeSystem: System = (state, ctx, _rng, eventsSoFar) => {
   const events: DomainEvent[] = [];
   const updatedAssetById = new Map<string, FixedAsset>();
   const updatedLoanById = new Map<string, Loan>();
@@ -121,7 +147,8 @@ export const financeSystem: System = (state, ctx) => {
     if (totalInterest > 0) retainedEarnings -= totalInterest;
 
     // 4. Tax: flat rate on positive pretax income only (no loss carryback/forward yet)
-    const pretaxIncome = -overhead - totalDepreciation - totalInterest;
+    const priorExpenses = sumPriorExpenseEvents(eventsSoFar, company.id);
+    const pretaxIncome = -overhead - totalDepreciation - totalInterest - priorExpenses;
     if (pretaxIncome > 0) {
       const tax = pretaxIncome * CORPORATE_TAX_RATE;
       cash -= tax;
