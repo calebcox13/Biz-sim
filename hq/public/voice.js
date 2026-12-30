@@ -6,7 +6,7 @@ export class Voice {
   constructor({ onWord, onSpeaking, onHeard, onListening, onLevel, onProblem }) {
     Object.assign(this, { onWord, onSpeaking, onHeard, onListening, onLevel, onProblem });
     this.queue = 0;
-    this.canListen = Boolean(Recognition);
+    this.canListen = Boolean(Recognition) && window.isSecureContext;
     synth?.getVoices(); // starts loading the list
   }
 
@@ -47,6 +47,9 @@ export class Voice {
       synth.speak(u);
     }
   }
+
+  /** Phones only allow speech that starts from a tap, so claim that right while the finger is down. */
+  warmUp() { synth?.speak(new SpeechSynthesisUtterance(" ")); }
 
   hush() { synth?.cancel(); }
   get speaking() { return this.queue > 0; }

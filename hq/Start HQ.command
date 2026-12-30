@@ -6,7 +6,7 @@ if ! command -v node >/dev/null; then
   open https://nodejs.org/en/download
   exit 1
 fi
-if [ ! -d node_modules/@anthropic-ai ]; then
+if [ ! -d node_modules/qrcode-generator ]; then
   echo "First-time setup, about a minute..."
   npm install --omit=dev --no-audit --no-fund || { echo "Setup failed. Check your internet connection and try again."; exit 1; }
 fi

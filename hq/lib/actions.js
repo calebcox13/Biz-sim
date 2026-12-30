@@ -2,12 +2,14 @@
 // from a click, from Jarvis, or from the bot. One set of rules, one place.
 import crypto from "node:crypto";
 import { iso, addDays, isRealDate } from "./dates.js";
+import { PERSONAL_ACTIONS } from "./personal.js";
 
 const id = () => crypto.randomBytes(5).toString("hex");
 const text = (description, maxLength = 500) => ({ type: "string", description, maxLength });
 const date = (description) => ({ type: "string", description: `${description} (YYYY-MM-DD, or "" for none)`, format: "date" });
 const time = { type: "string", description: 'Start time, 24h HH:MM, or "" for none', format: "time" };
 const AREAS = ["business", "personal"];
+const KINDS = ["tasks", "clients", "jobs", "bills", "money", "goals", "habits"];
 const STATUSES = ["quote", "scheduled", "done", "paid"];
 
 const jobFields = {
@@ -129,13 +131,15 @@ export const ACTIONS = {
       return { clientCount: clients.length, jobCount: jobs.length, clients: clients.slice(0, 40), jobs: jobs.slice(0, 40) };
     }),
 
+  ...PERSONAL_ACTIONS,
+
   // Only a person at the screen can delete.
-  delete_item: def("Delete", { kind: { type: "string", enum: ["tasks", "clients", "jobs"] }, id: text("id") }, ["kind", "id"], (data, a) => {
-    const item = find(data[a.kind], a.id, a.kind.slice(0, -1));
+  delete_item: def("Delete", { kind: { type: "string", enum: KINDS }, id: text("id") }, ["kind", "id"], (data, a) => {
+    const item = find(data[a.kind], a.id, "item");
     data[a.kind] = data[a.kind].filter((x) => x.id !== a.id);
     return item;
   }, false),
-  restore_item: def("Undo a delete", { kind: { type: "string", enum: ["tasks", "clients", "jobs"] }, item: { type: "object" } }, ["kind", "item"], (data, a) => {
+  restore_item: def("Undo a delete", { kind: { type: "string", enum: KINDS }, item: { type: "object" } }, ["kind", "item"], (data, a) => {
     if (typeof a.item.id !== "string" || data[a.kind].some((x) => x.id === a.item.id)) throw new Error("Nothing to restore");
     data[a.kind].push(a.item);
     return a.item;
@@ -162,9 +166,9 @@ export function validate(schema, args) {
   }
 }
 
-export function runAction(store, name, args, { ai = false } = {}) {
+export function runAction(store, name, args, { ai = false, personal = !ai } = {}) {
   const action = Object.hasOwn(ACTIONS, name) ? ACTIONS[name] : null;
-  if (!action || (ai && !action.ai)) throw new Error(`Unknown action ${name}`);
+  if (!action || (ai && !action.ai) || (action.personal && !personal)) throw new Error(`Unknown action ${name}`);
   validate(action.input_schema, args);
   const result = action.run(store.data, args);
   if (name !== "search_records") store.save();

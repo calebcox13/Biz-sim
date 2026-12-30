@@ -11,7 +11,7 @@ if errorlevel 1 (
   pause
   exit /b
 )
-if not exist "node_modules\@anthropic-ai" (
+if not exist "node_modules\qrcode-generator" (
   echo First-time setup, about a minute...
   call npm install --omit=dev --no-audit --no-fund
   if errorlevel 1 (

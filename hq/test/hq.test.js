@@ -7,6 +7,7 @@ import path from "node:path";
 import { Store } from "../lib/store.js";
 import { runAction, snapshot } from "../lib/actions.js";
 import { converse } from "../lib/brain.js";
+import { nextDue, settleAutopay } from "../lib/personal.js";
 import { addDays, iso } from "../lib/dates.js";
 import { createServer } from "../server.js";
 
@@ -174,4 +175,125 @@ test("a to-do handed to the bot comes back with its answer, or the reason it fai
   assert.equal(ai.seen[0].body.tools, undefined);
   await post("/api/handoff", { taskId: task.id });
   assert.match((await settled()).reply, /key was rejected/);
+});
+
+test("bills roll to the right next date, and month-end days survive February", () => {
+  const roll = (due, every, day = Number(due.slice(8))) => nextDue({ due, every, day });
+  assert.equal(roll("2027-01-31", "monthly"), "2027-02-28");
+  assert.equal(roll("2027-02-28", "monthly", 31), "2027-03-31");
+  assert.equal(roll("2026-12-15", "monthly"), "2027-01-15");
+  assert.equal(roll("2026-11-30", "quarterly"), "2027-02-28");
+  assert.equal(roll("2028-02-29", "yearly"), "2029-02-28");
+  assert.equal(roll("2026-12-28", "biweekly"), "2027-01-11");
+});
+
+test("paying a bill logs the money and moves it on; undo puts both back", () => {
+  const store = freshStore();
+  const due = iso();
+  const bill = runAction(store, "add_bill", { name: "Rent", amount: 1500, due, every: "monthly", category: "Housing" });
+  const first = runAction(store, "pay_bill", { id: bill.id });
+  assert.ok(store.data.bills[0].due > due);
+  assert.deepEqual([first.amount, first.category, first.date], [1500, "Housing", due]);
+  const second = runAction(store, "pay_bill", { id: bill.id, amount: 1600 });
+  assert.throws(() => runAction(store, "undo_payment", { id: first.id }), /newer payment/);
+  runAction(store, "undo_payment", { id: second.id });
+  runAction(store, "undo_payment", { id: first.id });
+  assert.equal(store.data.bills[0].due, due);
+  assert.equal(store.data.money.length, 0);
+  const once = runAction(store, "add_bill", { name: "Fine", amount: 40, due, every: "once" });
+  runAction(store, "pay_bill", { id: once.id });
+  assert.throws(() => runAction(store, "pay_bill", { id: once.id }), /already paid/);
+});
+
+test("autopay records each due day once and never invents old payments", () => {
+  const store = freshStore();
+  runAction(store, "add_bill", { name: "Phone", amount: 60, due: addDays(iso(), -90), every: "weekly", autopay: true });
+  assert.ok(store.data.money.length <= 1 && store.data.bills[0].due > addDays(iso(), -1));
+  const before = store.data.money.length;
+  settleAutopay(store.data, addDays(store.data.bills[0].due, 7));
+  assert.equal(store.data.money.length, before + 2);
+  assert.equal(settleAutopay(store.data, addDays(store.data.bills[0].due, -1)), false);
+});
+
+test("goals and habits keep to sensible values", () => {
+  const store = freshStore();
+  assert.throws(() => runAction(store, "add_goal", { title: "x", area: "money", target: 0 }), /differ/);
+  const goal = runAction(store, "add_goal", { title: "Lose weight", area: "fitness", start: 200, target: 185, unit: "lb" });
+  assert.equal(goal.current, 200);
+  const habit = runAction(store, "add_habit", { title: "Lift", perWeek: 3 });
+  for (const done of [true, true]) runAction(store, "check_habit", { id: habit.id, date: iso(), done });
+  assert.deepEqual(store.data.habits[0].days, [iso()]);
+  assert.throws(() => runAction(store, "check_habit", { id: habit.id, date: addDays(iso(), 1), done: true }), /earlier/);
+});
+
+test("personal money goes to Jarvis only when allowed, and never to the bot", async (t) => {
+  const ai = await fakeAI(t, [openaiText("a"), openaiText("b"), openaiText("c")]);
+  const { store, base, post } = await app(t);
+  runAction(store, "add_bill", { name: "Secret mortgage", amount: 9, due: addDays(iso(), 3), every: "monthly" });
+  const link = { provider: "custom", baseUrl: `${ai.url}/v1`, model: "m", key: "k", tools: true };
+  await post("/api/settings", { jarvis: link, bot: link });
+  const ask = async (who) => { await (await post("/api/chat", { who, text: "hi" })).text(); return JSON.stringify(ai.seen.at(-1).body); };
+  const open = await ask("jarvis");
+  assert.ok(open.includes("Secret mortgage") && open.includes("pay_bill"));
+  const bot = await ask("bot");
+  assert.ok(!bot.includes("Secret mortgage") && !bot.includes("pay_bill"));
+  await post("/api/settings", { sharePersonal: false });
+  const closed = await ask("jarvis");
+  assert.ok(!closed.includes("Secret mortgage") && !closed.includes("pay_bill"));
+  const auth = { authorization: `Bearer ${store.settings.botToken}` };
+  assert.ok(!(await (await fetch(`${base}/bot/board`, { headers: auth })).text()).includes("Secret mortgage"));
+  assert.equal((await post("/bot/action", { name: "pay_bill", args: { id: store.data.bills[0].id } }, auth)).status, 400);
+});
+
+test("Grok Bot is started through its webhook, and plain http is refused", async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let sent;
+  globalThis.fetch = async (url, init) => { sent = { url, ...init }; return new Response("{}", { status: 200 }); };
+  const run = (baseUrl) => converse({ connection: { provider: "grokbot", name: "Grok Bot", baseUrl, model: "", key: "k" }, system: "", messages: [{ role: "user", content: "Draft a flyer" }] });
+  assert.match(await run("https://hooks.example/abc"), /Grok Bot app/);
+  assert.equal(sent.headers.authorization, "Bearer k");
+  assert.equal(JSON.parse(sent.body).message, "Draft a flyer");
+  await assert.rejects(run("http://hooks.example/abc"), /https/);
+});
+
+test("phones need a code from the computer, get a limited view, and can be cut off", async (t) => {
+  const store = freshStore();
+  const server = createServer({ store, phonePort: 0 });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const json = { "content-type": "application/json" };
+  const call = (base) => (p, body, headers) => fetch(base + p, { method: "POST", headers: { ...json, ...headers }, body: JSON.stringify(body) });
+  const desk = call(`http://127.0.0.1:${port}`);
+  assert.equal(server.phoneServer.listening, false, "off until switched on");
+  await desk("/api/phone/access", { enabled: true });
+  while (!server.phoneServer.listening) await new Promise((r) => setTimeout(r, 5));
+  const phoneUrl = `http://127.0.0.1:${server.phoneServer.address().port}`;
+  const phone = call(phoneUrl);
+  const task = { name: "add_task", args: { title: "x", area: "personal" } };
+
+  assert.equal((await fetch(phoneUrl)).status, 200);
+  assert.equal((await phone("/api/action", task)).status, 401);
+  const code = async () => { const r = await desk("/api/phone/code", {}); return r.ok ? (await r.json()).code : null; };
+  const first = await code();
+  if (!first) return t.skip("this machine has no network address to pair over");
+  for (let i = 0; i < 8; i++) assert.equal((await phone("/api/pair", { code: "WRONG" })).status, 403);
+  assert.equal((await phone("/api/pair", { code: first })).status, 403, "too many guesses kills the code");
+  const paired = await phone("/api/pair", { code: (await code()).toLowerCase() });
+  assert.equal(paired.status, 200);
+  const cookie = paired.headers.get("set-cookie").split(";")[0];
+  assert.match(paired.headers.get("set-cookie"), /HttpOnly; SameSite=Strict/);
+
+  assert.equal((await phone("/api/action", task, { cookie })).status, 200);
+  for (const [p, b] of [["/api/phone/code", {}], ["/api/settings", { jarvis: { name: "x" } }], ["/api/test", { who: "jarvis" }]]) assert.equal((await phone(p, b, { cookie })).status, 403, p);
+  assert.equal((await fetch(`${phoneUrl}/bot/board`, { headers: { cookie, authorization: `Bearer ${store.settings.botToken}` } })).status, 404);
+  assert.equal((await phone("/api/action", task, { cookie, origin: "https://evil.example" })).status, 403);
+  const events = (await fetch(`${phoneUrl}/api/events`, { headers: { cookie } })).body.getReader();
+  const view = new TextDecoder().decode((await events.read()).value);
+  assert.ok(view.includes('"remote":true') && !view.includes(store.settings.botToken) && !view.includes(store.settings.phone.devices[0].hash));
+
+  await desk("/api/phone/forget", { id: store.settings.phone.devices[0].id });
+  assert.equal((await phone("/api/action", task, { cookie })).status, 401);
+  await desk("/api/phone/access", { enabled: false });
+  await assert.rejects(fetch(phoneUrl));
 });

@@ -4,13 +4,15 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { iso } from "./dates.js";
 
-const DATA_DEFAULTS = () => ({ clients: [], jobs: [], tasks: [], chat: { jarvis: [], bot: [] } });
+const DATA_DEFAULTS = () => ({ clients: [], jobs: [], tasks: [], bills: [], money: [], goals: [], habits: [], chat: { jarvis: [], bot: [] } });
 const connection = (name) => ({ name, provider: "", baseUrl: "", model: "", key: "", tools: true });
 const SETTINGS_DEFAULTS = () => ({
   businessName: "", ownerName: "", theme: "auto",
   voice: { speak: true, autoListen: true, handsFree: false, voiceName: "", rate: 1.05 },
   jarvis: connection("Jarvis"),
-  bot: connection("Crockpot"),
+  bot: connection("Grok Bot"),
+  sharePersonal: true, // lets Jarvis (never the bot) see bills, money, goals and fitness
+  phone: { enabled: false, address: "", devices: [] },
   botToken: crypto.randomBytes(24).toString("hex"),
 });
 
@@ -35,7 +37,10 @@ export class Store {
       voice: { ...base.voice, ...saved.voice },
       jarvis: { ...base.jarvis, ...saved.jarvis },
       bot: { ...base.bot, ...saved.bot },
+      phone: { ...base.phone, ...saved.phone },
     };
+    // The first version shipped with a placeholder name.
+    if (this.settings.bot.name === "Crockpot") this.settings.bot.name = "Grok Bot";
     // Work that was in flight when the app closed will never report back.
     for (const t of this.data.tasks) {
       if (t.handoff?.status === "working") t.handoff = { status: "failed", reply: "HQ was closed before the reply came back." };
@@ -71,9 +76,13 @@ export class Store {
   saveSettings() { writeAtomic(this.settingsFile, this.settings); }
 
   // What the window is allowed to see: everything except the secret keys themselves.
-  publicSettings() {
+  // A phone sees less still: no bot token and no list of paired devices.
+  publicSettings(remote = false) {
     const hide = ({ key, ...c }) => ({ ...c, hasKey: Boolean(key) });
-    return { ...this.settings, jarvis: hide(this.settings.jarvis), bot: hide(this.settings.bot) };
+    const { botToken, phone, ...rest } = this.settings;
+    const shown = { ...rest, jarvis: hide(rest.jarvis), bot: hide(rest.bot) };
+    if (remote) return shown;
+    return { ...shown, botToken, phone: { ...phone, devices: phone.devices.map(({ id, name, addedOn }) => ({ id, name, addedOn })) } };
   }
 
   updateSettings(patch) {
@@ -81,6 +90,7 @@ export class Store {
     const str = (v, max = 300) => String(v).trim().slice(0, max);
     for (const k of ["businessName", "ownerName"]) if (k in patch) s[k] = str(patch[k], 80);
     if (["auto", "day", "night"].includes(patch.theme)) s.theme = patch.theme;
+    if ("sharePersonal" in patch) s.sharePersonal = Boolean(patch.sharePersonal);
     if (patch.voice) {
       for (const k of ["speak", "autoListen", "handsFree"]) if (k in patch.voice) s.voice[k] = Boolean(patch.voice[k]);
       if ("voiceName" in patch.voice) s.voice.voiceName = str(patch.voice.voiceName);

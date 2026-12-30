@@ -4,13 +4,16 @@
   "private": true,
   "description": "One-window command center for a window cleaning business, with a voice assistant and a bot built in.",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node launch.js",
     "serve": "node server.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0"
+    "@anthropic-ai/sdk": "^1.25.0",
+    "qrcode-generator": "^2.0.4"
   }
 }

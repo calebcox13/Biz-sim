@@ -5,8 +5,9 @@ import Anthropic from "@anthropic-ai/sdk";
 
 export const PROVIDERS = {
   claude: { label: "Claude", model: "claude-opus-5-6", needsKey: true, keyUrl: "https://platform.claude.com/settings/keys" },
+  grokbot: { label: "Grok Bot (webhook)", baseUrl: "", needsKey: true, tools: false, oneWay: true },
   openai: { label: "OpenAI (ChatGPT)", baseUrl: "https://api.openai.com/v1", needsKey: true, keyUrl: "https://platform.openai.com/api-keys" },
-  grok: { label: "Grok", baseUrl: "https://api.x.ai/v1", needsKey: true, keyUrl: "https://console.x.ai" },
+  grok: { label: "Grok (chats inside HQ)", baseUrl: "https://api.x.ai/v1", model: "grok-4.7", needsKey: true, keyUrl: "https://console.x.ai" },
   gemini: { label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", needsKey: true, keyUrl: "https://aistudio.google.com/apikey" },
   openclaw: { label: "OpenClaw / Clawdbot", baseUrl: "http://127.0.0.1:18789/v1", model: "openclaw/default", needsKey: true, tools: false },
   ollama: { label: "Ollama (on this computer)", baseUrl: "http://127.0.0.1:11434/v1", needsKey: false },
@@ -18,13 +19,35 @@ const REFUSAL_FALLBACK = new Set(["claude-opus-5-6", "claude-opus-5-5", "claude-
 
 export function isConnected(c) {
   const p = PROVIDERS[c.provider];
-  return Boolean(p && c.model && (c.provider === "claude" || c.baseUrl) && (c.key || !p.needsKey));
+  return Boolean(p && (c.model || p.oneWay) && (c.provider === "claude" || c.baseUrl) && (c.key || !p.needsKey));
 }
 
 /** Runs one full turn, tools included. `messages` is plain {role, content: string}. Returns the spoken text. */
 export function converse(options) {
   if (!isConnected(options.connection)) throw new Error("Not connected yet. Open Settings to connect it.");
+  if (options.connection.provider === "grokbot") return viaWebhook(options);
   return options.connection.provider === "claude" ? viaClaude(options) : viaOpenAIStyle(options);
+}
+
+// Grok Bot can't be chatted with from outside. A webhook starts it working, and it answers in its own app.
+async function viaWebhook({ connection, messages, onText = () => {}, signal }) {
+  if (!/^https:\/\//.test(connection.baseUrl)) throw new Error("The webhook address should start with https://");
+  let res;
+  try {
+    res = await fetch(connection.baseUrl, {
+      method: "POST", redirect: "error", signal,
+      headers: { "content-type": "application/json", authorization: `Bearer ${connection.key}` },
+      body: JSON.stringify({ source: "HQ", message: messages.at(-1).content }),
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new Error("Couldn't reach Grok Bot. Copy the webhook address again and check your internet connection.");
+  }
+  if (res.status === 401 || res.status === 403) throw new Error("Grok Bot rejected the key. Copy it again from the webhook.");
+  if (!res.ok) throw new Error(`Grok Bot answered with an error (${res.status}).`);
+  const note = `Sent. ${connection.name} is starting on it. Look for the answer in the Grok Bot app.`;
+  onText(note);
+  return note;
 }
 
 async function callTool(runTool, name, input) {
@@ -175,6 +198,7 @@ async function readReply(res, onText) {
 }
 
 export async function listModels(connection) {
+  if (connection.provider === "grokbot") return [];
   if (connection.provider === "claude") {
     const client = new Anthropic({ apiKey: connection.key });
     const names = [];
