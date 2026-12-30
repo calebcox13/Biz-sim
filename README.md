@@ -6,6 +6,8 @@ competitors. No scripted outcomes — see `docs/ARCHITECTURE.md` for the full
 design (engine architecture, database schema, tick pipeline, event system,
 and the phase-by-phase implementation roadmap).
 
+> **HQ**, the desktop command center for the window cleaning business, is a separate app in [`hq/`](hq/README.md).
+
 ## Status
 
 Phases 1–4 are implemented:
