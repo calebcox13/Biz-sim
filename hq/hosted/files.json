@@ -1,0 +1,17 @@
+{
+ "app.js": "public/app.js",
+ "ui.js": "public/ui.js",
+ "personal.js": "public/personal.js",
+ "robot.js": "public/robot.js",
+ "voice.js": "public/voice.js",
+ "style.css": "public/style.css",
+ "hanken-grotesk.woff2": "public/hanken-grotesk.woff2",
+ "index.html": "hosted/index.html",
+ "link.js": "hosted/link.js",
+ "sample.js": "hosted/sample.js",
+ "lib/actions.js": "lib/actions.js",
+ "lib/personal.js": "lib/personal.js",
+ "lib/dates.js": "lib/dates.js",
+ "lib/id.js": "lib/id.js",
+ "lib/prompt.js": "lib/prompt.js"
+}

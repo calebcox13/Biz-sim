@@ -1,4 +1,6 @@
 // Small shared tools: building elements, dates and money, talking to the server, forms and notices.
+import { post } from "./link.js";
+export { post };
 export const $ = (s, from = document) => from.querySelector(s);
 export function h(tag, props = {}, ...kids) {
   const [name, ...classes] = tag.split(".");
@@ -33,12 +35,6 @@ export function dayName(s) {
 export const inSentence = (s) => dayName(s).replace(/^(Today|Tomorrow|Yesterday)$/, (w) => w.toLowerCase());
 export const mapsUrl = (stops) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(stops.at(-1))}${stops.length > 1 ? `&waypoints=${stops.slice(0, -1).map(encodeURIComponent).join("%7C")}` : ""}`;
 
-export async function post(path, body) {
-  const res = await fetch(`/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const out = await res.json();
-  if (!res.ok) throw new Error(out.error);
-  return out;
-}
 export const act = async (name, args) => (await post("action", { name, args })).result;
 /** Runs something and shows the reason if it fails, so nothing fails silently. */
 export const attempt = (work) => work().catch((e) => toast(e.message === "Failed to fetch" ? "HQ isn't running. Close this window and start it again." : e.message));

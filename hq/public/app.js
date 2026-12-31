@@ -1,7 +1,8 @@
-import { Robot } from "/robot.js";
-import { Voice } from "/voice.js";
-import { $, act, addDays, asDate, attempt, bySlot, check, clock, dayName, field, h, inSentence, iso, mapsUrl, money, openForm, pickOne, post, toast, total } from "/ui.js";
-import { personalScreen, personalButton } from "/personal.js";
+import { Robot } from "./robot.js";
+import { Voice } from "./voice.js";
+import { $, act, addDays, asDate, attempt, bySlot, check, clock, dayName, field, h, inSentence, iso, mapsUrl, money, openForm, pickOne, post, toast, total } from "./ui.js";
+import { personalScreen, personalButton } from "./personal.js";
+import { follow, getProviders, hosted, isDark, onLook, recalled, remember, stream } from "./link.js";
 
 /* ---------- state ---------- */
 let S = null, providers = {};
@@ -233,7 +234,7 @@ function personal() {
 let botBusy = null;
 function bot() {
   const name = botName();
-  if (!S.connected.bot) return h(".screen", {}, h("header.pane.bar", {}, h("h1", {}, name)), h("section.pane", {}, h(".empty", {}, `Connect ${name} once and it lives here. Chat with it, hand it to-dos, and read what it did.`, h("div", {}, remote() ? "Do that on your computer." : h("button.btn.main", { onclick: () => connectForm("bot") }, `Connect ${name}`)))));
+  if (!S.connected.bot) return h(".screen", {}, h("header.pane.bar", {}, h("h1", {}, name)), h("section.pane", {}, h(".empty", {}, hosted ? `${name} lives here once it's connected. You chat with it, hand it to-dos, and read what it did.` : `Connect ${name} once and it lives here. Chat with it, hand it to-dos, and read what it did.`, h("div", {}, hosted ? "That needs the computer version of HQ. This page isn't allowed to reach other services." : remote() ? "Do that on your computer." : h("button.btn.main", { onclick: () => connectForm("bot") }, `Connect ${name}`)))));
   const input = h("input", { id: "bot-input", placeholder: `Message ${name}`, "aria-label": `Message ${name}`, autocomplete: "off", maxlength: 8000 });
   const given = S.data.tasks.filter((t) => t.handoff && !t.done);
   const log = S.data.chat.bot;
@@ -249,27 +250,11 @@ async function messageBot(text) {
   botBusy = null; live.bot = ""; render();
 }
 
-/** Sends a message and hands back each piece of the reply as it arrives. Returns an error message or "". */
-async function stream(who, text, signal, onLine) {
-  try {
-    const res = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ who, text }), signal });
-    if (!res.ok) return (await res.json()).error;
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "", problem = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return problem;
-      const lines = (buffer + value).split("\n");
-      buffer = lines.pop();
-      for (const l of lines) { const o = JSON.parse(l); if (o.error) problem = o.error; else onLine(o); }
-    }
-  } catch { return signal.aborted ? "" : "The connection dropped. Try again."; }
-}
-
 /* ---------- Jarvis ---------- */
 const touch = matchMedia("(pointer: coarse)").matches;
 let asking = null, followUp = false, stayedQuiet = false;
 const voice = new Voice({
+  meter: !hosted, // the hosted page may turn speech into words, but may not open the microphone itself
   onWord: () => robot.pulse(),
   onSpeaking: (on) => { mood(); if (!on && !asking) afterSpeaking(); },
   onHeard: (text, final) => {
@@ -289,6 +274,10 @@ const voice = new Voice({
   onListening: (on, failed) => { if (!on && !asking && !voice.speaking) { followUp = false; heard.textContent = ""; if (S.settings.voice.handsFree && !failed) setTimeout(waitForName, 250); } mood(); },
   onLevel: (n) => { robot.level = n; },
   onProblem: (why, text) => {
+    if (hosted && ["not-allowed", "service-not-allowed", "audio-capture"].includes(why)) {
+      voice.canListen = false; mood();
+      return toast(touch ? "The microphone isn't available here. Tap the microphone on your keyboard and talk instead." : "The microphone isn't available here. You can still type.");
+    }
     if (why === "blocked") { addEventListener("pointerdown", () => { if (!asking && !voice.speaking) speak(text, false); }, { once: true }); return; }
     toast({ "not-allowed": "The microphone is blocked. Click the icon by the address bar or check your computer's microphone settings, then try again.", "audio-capture": "No microphone found. Plug one in, or type instead.", network: "Speech needs the internet. You can still type." , "no-speech-support": "This browser can't listen. Open HQ in Edge or Chrome, or type instead." }[why] ?? "I couldn't hear that. Try again, or type.");
   },
@@ -313,7 +302,7 @@ function mood() {
 function stopJarvis() { asking?.abort(); voice.hush(); voice.stopListening(); followUp = false; stayedQuiet = true; mood(); }
 function micPressed() {
   if (asking || voice.speaking) return stopJarvis();
-  if (touch && !voice.canListen) return askBox.focus();
+  if ((touch || hosted) && !voice.canListen) return askBox.focus();
   if (robot.mode === "listening") return voice.stopListening();
   followUp = true;
   if (voice.ear) return mood(); // hands-free is already listening; now everything counts
@@ -436,20 +425,21 @@ function settings() {
   const flip = (key, label) => h("label.c", {}, h("input", { type: "checkbox", checked: v[key], onchange: (e) => { save({ voice: { [key]: e.target.checked } }); if (key === "handsFree" && !e.target.checked) voice.stopListening(); } }), h("span", {}, label));
   const link = (who, what) => h("section.pane.stack", {}, h("h2", {}, s[who].name), h("p.soft", {}, what), h("p", {}, S.connected[who] ? h("span.ok", {}, `Connected to ${[providers[s[who].provider].label, s[who].model].filter(Boolean).join(", ")}`) : h("span.no", {}, "Not connected")), h("div", {}, h("button.btn.main", { onclick: () => connectForm(who) }, S.connected[who] ? "Change connection" : `Connect ${s[who].name}`)));
   return h(".screen", {}, h("header.pane.bar", {}, h("h1", {}, "Settings")), h(".settings", { "data-keep": "settings" },
-    remote() && h("section.pane.stack", {}, h("h2", {}, "This phone is paired"), h("p.soft", {}, "Change connections, keys and paired phones on your computer.")),
+    hosted && h("section.pane.stack", {}, h("h2", {}, s.jarvis.name), h("p", {}, S.connected.jarvis ? h("span.ok", {}, "Runs on your Claude account") : h("span.no", {}, "Can't reach Claude from this window")), h("p.soft", {}, "No key needed here. Talking to it counts toward your normal Claude usage.")),
+    remote() && !hosted && h("section.pane.stack", {}, h("h2", {}, "This phone is paired"), h("p.soft", {}, "Change connections, keys and paired phones on your computer.")),
     !remote() && link("jarvis", "The voice in the middle. It sees your schedule, money and to-dos and can change them."),
     !remote() && phoneAccess(),
     !remote() && link("bot", "Your own bot. It gets its own screen, takes to-dos off your hands, and works alongside the one in the middle."),
     h("section.pane.stack", {}, h("h2", {}, "Voice"),
       flip("speak", "Speak replies out loud"), flip("autoListen", "Listen for my answer after it speaks"),
-      flip("handsFree", `Hands-free: always listen for "${s.jarvis.name}". While this is on, Edge or Chrome sends microphone audio to its speech service.`),
+      !hosted && flip("handsFree", `Hands-free: always listen for "${s.jarvis.name}". While this is on, Edge or Chrome sends microphone audio to its speech service.`),
       h(".two", {}, field("Voice", h("select", { onchange: (e) => { save({ voice: { voiceName: e.target.value } }); voice.hush(); voice.say("At your service.", { name: e.target.value, rate: v.rate }); } }, h("option", { value: "" }, "Best available"), voice.voices().map((x) => h("option", { value: x.name, selected: x.name === v.voiceName }, x.name)))),
         field("Speed", h("select", { onchange: (e) => save({ voice: { rate: Number(e.target.value) } }) }, [[0.9, "Slower"], [1.05, "Normal"], [1.25, "Faster"]].map(([n, t]) => h("option", { value: n, selected: n === v.rate }, t)))))),
     h("section.pane.stack", {}, h("h2", {}, "You"), h(".two", {}, words("ownerName", "Your first name", "What should it call you?"), words("businessName", "Business name", "Shown to your assistants")),
-      field("Look", h("select", { onchange: (e) => save({ theme: e.target.value }) }, [["auto", "Follow my computer"], ["day", "Daylight"], ["night", "Dusk"]].map(([id, t]) => h("option", { value: id, selected: id === s.theme }, t)))),
-      h("p.small.soft", {}, "Everything is stored on this computer in the .hq folder in your home folder, with a daily backup kept for two weeks. When you talk to an assistant, your message and the relevant jobs, clients and to-dos go to the service you connected. Your bot never gets your bills, money, goals or fitness."),
+      field("Look", h("select", { onchange: (e) => save({ theme: e.target.value }) }, [["auto", "Match my device"], ["day", "Daylight"], ["night", "Dusk"]].map(([id, t]) => h("option", { value: id, selected: id === s.theme }, t)))),
+      h("p.small.soft", {}, hosted ? "Everything you add is saved privately under your Claude account and shows up on any device where you open this link. It is separate from the computer version. When you talk to the assistant, your message and the relevant records go to Claude." : "Everything is stored on this computer in the .hq folder in your home folder, with a daily backup kept for two weeks. When you talk to an assistant, your message and the relevant jobs, clients and to-dos go to the service you connected. Your bot never gets your bills, money, goals or fitness."),
       h("label.c", {}, h("input", { type: "checkbox", checked: s.sharePersonal, onchange: (e) => save({ sharePersonal: e.target.checked }) }), h("span", {}, `Let ${s.jarvis.name} see and update my bills, money, goals and fitness`)),
-      h("div", {}, h("button.btn", { onclick: () => { const url = URL.createObjectURL(new Blob([JSON.stringify(S.data, null, 1)], { type: "application/json" })); h("a", { href: url, download: `hq-${iso()}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); } }, "Save a copy of my data"))),
+      hosted ? h("div", {}, h("button.btn", { onclick: () => attempt(async () => { await navigator.clipboard.writeText(JSON.stringify(S.data, null, 1)); toast("Copied. Paste it somewhere safe."); }) }, "Copy my data")) : h("div", {}, h("button.btn", { onclick: () => { const url = URL.createObjectURL(new Blob([JSON.stringify(S.data, null, 1)], { type: "application/json" })); h("a", { href: url, download: `hq-${iso()}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); } }, "Save a copy of my data"))),
     !remote() && h("section.pane.stack", {}, h("h2", {}, `Let ${s.bot.name} reach you first`), h("p.soft", {}, `If ${s.bot.name} runs on this computer and can make web requests, paste it these instructions. It can then message you here and update your jobs without being asked. The token is private.`),
       h("div", {}, h("button.btn", { onclick: () => attempt(async () => { await navigator.clipboard.writeText(botGuide()); toast("Instructions copied"); }) }, "Copy instructions for the bot")))));
 }
@@ -510,8 +500,12 @@ function show(name) {
   scrollTo(0, 0);
   if (!document.activeElement?.matches("input")) $("#view").focus({ preventScroll: true });
 }
+function sampleNotice() {
+  return h(".notice", {}, h("span", {}, S.canSave ? "Made-up sample data, so you can look around. Changes here aren't kept." : "Made-up sample data. This window can't save, so changes aren't kept."),
+    S.canSave && h("button.btn.main", { onclick: () => attempt(async () => { await post("start", {}); show("home"); saySoFar(greeting()); }) }, "Start with mine"));
+}
 function render() {
-  const night = S.settings.theme === "night" || (S.settings.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const night = S.settings.theme === "night" || (S.settings.theme === "auto" && isDark());
   document.documentElement.dataset.theme = night ? "night" : "day";
   const tucked = ["clients", "bot", "settings"]; // on a phone these sit behind More
   $("#rail").replaceChildren(...[...Object.entries(hopper()), ["more", "More"]].map(([id, label]) => {
@@ -527,7 +521,7 @@ function render() {
   const typed = [...view.querySelectorAll("input[id], textarea[id]")].map((i) => [i.id, i.value, i.selectionStart]);
   const scrolled = new Map([...view.querySelectorAll("[data-keep]")].map((e) => [e.dataset.keep, "stick" in e.dataset && e.scrollHeight - e.scrollTop - e.clientHeight < 60 ? Infinity : e.scrollTop]));
   const next = SCREENS[screen]();
-  view.replaceChildren(next);
+  view.replaceChildren(...(S.sample ? [sampleNotice()] : []), next);
   for (const [id, value, caret] of typed) {
     const i = document.getElementById(id);
     if (!i) continue;
@@ -549,7 +543,7 @@ addEventListener("keydown", (e) => {
   const nth = Object.keys(SCREENS)[Number(e.key) - 1];
   if (nth) show(nth);
 });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => S && render());
+onLook(() => S && render());
 document.addEventListener("visibilitychange", () => { if (!S) return; if (document.hidden) voice.stopListening(); else { render(); waitForName(); } });
 // Roll over to the new day if the window is left open overnight.
 let day = iso();
@@ -560,7 +554,7 @@ async function pairPhone() {
   const problem = h("p.no", { role: "alert" });
   const code = h("input", { "aria-label": "Pairing code", placeholder: "Code from your computer", autocomplete: "off", autocapitalize: "characters", maxlength: 12 });
   const go = async () => { try { await post("pair", { code: code.value }); location.replace("/"); } catch (e) { problem.textContent = e.message; } };
-  document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "day";
+  document.documentElement.dataset.theme = isDark() ? "night" : "day";
   $("#rail").hidden = true;
   robot.mode = "off";
   $("#view").replaceChildren(h("section.pane.a-me.pairing", {}, robot.svg, h("h1", {}, "Pair this phone"), h("p.soft", {}, "On your computer, open HQ, then Settings, HQ on your phone, Pair a phone."), h("form.ask", { onsubmit: (e) => { e.preventDefault(); go(); } }, code, h("button.btn.main", {}, "Pair")), problem));
@@ -569,30 +563,39 @@ async function pairPhone() {
   if (scanned) { code.value = scanned; go(); }
   return new Promise(() => {}); // the page reloads once paired
 }
-const hello = await fetch("/api/providers");
-if (hello.status === 401) await pairPhone();
-providers = await hello.json();
-if (location.hash) history.replaceState(null, "", "/");
-const events = new EventSource("/api/events");
-let lost;
-events.addEventListener("state", (e) => {
-  clearTimeout(lost); lost = null;
-  const first = !S;
-  S = JSON.parse(e.data);
-  render();
-  if (!first) return;
-  if (S.connected.jarvis && touch) saySoFar(greeting()); // a phone shouldn't start talking in your pocket
-  else if (S.connected.jarvis) {
-    // Voices load a moment after the page does.
-    const go = () => { clearTimeout(timer); speak(greeting()); };
-    const timer = setTimeout(go, 1500);
-    if (window.speechSynthesis?.getVoices().length) go(); else window.speechSynthesis?.addEventListener("voiceschanged", () => { if (!said.textContent) go(); }, { once: true });
-  } else saySoFar(remote() ? `${jarvisName()} isn't connected yet. Connect it on your computer first.` : "Give me a brain and I'll run the day with you. Connect Claude, ChatGPT, Grok or whatever you like best.");
+const hello = await getProviders();
+if (!hello) await pairPhone();
+providers = hello;
+if (location.hash && !hosted) history.replaceState(null, "", "/");
+({ screen, jobsTab, personalTab, clientQuery } = { screen, jobsTab, personalTab, clientQuery, ...recalled });
+askBox.value = recalled.ask ?? "";
+remember(() => ({ screen, jobsTab, personalTab, clientQuery, ask: askBox.value }));
+if (hosted) {
+  document.documentElement.dataset.theme = isDark() ? "night" : "day";
+  $("#view").replaceChildren(h(".home", {}, center));
+  robot.mode = "thinking"; askForm.style.display = "none"; saySoFar("Opening HQ.");
+}
+follow({
+  onState: (next) => {
+    const first = !S;
+    S = next;
+    render();
+    if (!first) return;
+    if (S.connected.jarvis && touch) saySoFar(greeting()); // a phone shouldn't start talking in your pocket
+    else if (S.connected.jarvis) {
+      // Voices load a moment after the page does.
+      const go = () => { clearTimeout(timer); speak(greeting()); };
+      const timer = setTimeout(go, 1500);
+      if (window.speechSynthesis?.getVoices().length) go(); else window.speechSynthesis?.addEventListener("voiceschanged", () => { if (!said.textContent) go(); }, { once: true });
+    } else saySoFar(hosted ? "I can't reach Claude from this window, so I can't talk. Everything else works." : remote() ? `${jarvisName()} isn't connected yet. Connect it on your computer first.` : "Give me a brain and I'll run the day with you. Connect Claude, ChatGPT, Grok or whatever you like best.");
+  },
+  onBotReply: ({ text, error }) => {
+    if (screen !== "bot") { unread++; render(); }
+    toast(error ? `${botName()} hit a problem: ${error}` : `${botName()}: ${text.length > 90 ? `${text.slice(0, 90)}…` : text}`, screen !== "bot" && "Read it", () => show("bot"));
+    if (!asking && !voice.speaking && S.connected.jarvis && !voice.ear && !touch) { stayedQuiet = true; heard.textContent = ""; speak(error ? `${botName()} ran into a problem.` : `${botName()} just got back to you.`); }
+  },
+  onLost: (why) => {
+    if (hosted && !S) return saySoFar(why, true);
+    toast(why ?? (S?.remote ? "Can't reach your computer. Check it's awake with HQ running." : "HQ stopped running. Close this window and start it again."));
+  },
 });
-events.addEventListener("bot-reply", (e) => {
-  const { text, error } = JSON.parse(e.data);
-  if (screen !== "bot") { unread++; render(); }
-  toast(error ? `${botName()} hit a problem: ${error}` : `${botName()}: ${text.length > 90 ? `${text.slice(0, 90)}…` : text}`, screen !== "bot" && "Read it", () => show("bot"));
-  if (!asking && !voice.speaking && S.connected.jarvis && !voice.ear && !touch) { stayedQuiet = true; heard.textContent = ""; speak(error ? `${botName()} ran into a problem.` : `${botName()} just got back to you.`); }
-});
-events.onerror = () => { lost ??= setTimeout(() => toast(S?.remote ? "Can't reach your computer. Check it's awake with HQ running." : "HQ stopped running. Close this window and start it again."), 8000); };

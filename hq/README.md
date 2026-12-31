@@ -26,6 +26,15 @@ Connect your bot the same way from its own screen.
 For OpenClaw/Clawdbot, set `gateway.http.endpoints.chatCompletions.enabled` to `true` in its config,
 restart it, and use your gateway token as the key.
 
+## The link version
+
+HQ also runs as a private page on claude.ai, with nothing to install. It has the same screens, saves to your Claude
+account, and Jarvis runs on that account without a key. It keeps its own records, separate from the computer version,
+and it can't reach Grok Bot or other AI services.
+
+To rebuild it, publish the files in `hosted/files.json` (served path, then source path) and declare `db`, `user`,
+`sample`, `speech` and `ui` (`claims: "all"`). `hosted/link.js` replaces `public/link.js`; everything else is shared.
+
 ## On your phone
 
 The phone version is the same HQ with a layout made for phones. Your computer has to be on and awake with HQ running.

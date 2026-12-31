@@ -1,8 +1,7 @@
 // The personal side: bills, household money, goals and fitness habits.
-import crypto from "node:crypto";
 import { iso, addDays } from "./dates.js";
+import { newId as id } from "./id.js";
 
-const id = () => crypto.randomBytes(5).toString("hex");
 const text = (description, maxLength = 200) => ({ type: "string", description, maxLength });
 const date = (description) => ({ type: "string", description: `${description} (YYYY-MM-DD)`, format: "date" });
 const amount = (description) => ({ type: "number", description, minimum: 0.01, maximum: 1e9 });
@@ -32,9 +31,9 @@ export function nextDue(bill) {
   return iso(new Date(y, m - 1 + months, Math.min(bill.day, last)));
 }
 
-function pay(data, bill, { amount: paid = bill.amount, date: on = iso() } = {}) {
+function pay(data, bill, { amount: paid = bill.amount, date: on = iso(), id: entryId = id() } = {}) {
   if (bill.paidOff) throw new Error(`${bill.name} is already paid`);
-  const entry = { id: id(), kind: "expense", what: bill.name, amount: paid, category: bill.category, date: on, billId: bill.id, billDue: bill.due };
+  const entry = { id: entryId, kind: "expense", what: bill.name, amount: paid, category: bill.category, date: on, billId: bill.id, billDue: bill.due };
   data.money.push(entry);
   if (bill.every === "once") bill.paidOff = true;
   else bill.due = nextDue(bill);
@@ -46,7 +45,9 @@ export function settleAutopay(data, today = iso()) {
   let changed = false;
   for (const bill of data.bills) {
     while (bill.autopay && !bill.paidOff && bill.due <= today) {
-      pay(data, bill, { date: bill.due });
+      // A fixed id, so two devices recording the same autopayment write one entry, not two.
+      const fixed = `${bill.id}-${bill.due}`;
+      pay(data, bill, { date: bill.due, id: data.money.some((m) => m.id === fixed) ? id() : fixed });
       changed = true;
     }
   }

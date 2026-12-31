@@ -1,10 +1,9 @@
 // Every change to the business data goes through these actions, whether it came
 // from a click, from Jarvis, or from the bot. One set of rules, one place.
-import crypto from "node:crypto";
 import { iso, addDays, isRealDate } from "./dates.js";
+import { newId as id } from "./id.js";
 import { PERSONAL_ACTIONS } from "./personal.js";
 
-const id = () => crypto.randomBytes(5).toString("hex");
 const text = (description, maxLength = 500) => ({ type: "string", description, maxLength });
 const date = (description) => ({ type: "string", description: `${description} (YYYY-MM-DD, or "" for none)`, format: "date" });
 const time = { type: "string", description: 'Start time, 24h HH:MM, or "" for none', format: "time" };

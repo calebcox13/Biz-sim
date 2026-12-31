@@ -1,5 +1,5 @@
 // The Personal screen: overview, bills and money, goals, fitness.
-import { h, iso, addDays, asDate, act, attempt, toast, money, dayName, inSentence, field, check, pickOne, openForm } from "/ui.js";
+import { h, iso, addDays, asDate, act, attempt, toast, money, dayName, inSentence, field, check, pickOne, openForm } from "./ui.js";
 
 const EVERY = [["once", "Just once"], ["weekly", "Every week"], ["biweekly", "Every 2 weeks"], ["monthly", "Every month"], ["quarterly", "Every 3 months"], ["yearly", "Every year"]];
 const CATEGORIES = ["Housing", "Utilities", "Groceries", "Eating out", "Transport", "Insurance", "Health", "Kids", "Subscriptions", "Debt", "Fun", "Savings", "Income", "Other"].map((c) => [c, c]);

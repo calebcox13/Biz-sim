@@ -3,8 +3,8 @@ const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const synth = window.speechSynthesis;
 
 export class Voice {
-  constructor({ onWord, onSpeaking, onHeard, onListening, onLevel, onProblem }) {
-    Object.assign(this, { onWord, onSpeaking, onHeard, onListening, onLevel, onProblem });
+  constructor({ meter = true, onWord, onSpeaking, onHeard, onListening, onLevel, onProblem }) {
+    Object.assign(this, { meter, onWord, onSpeaking, onHeard, onListening, onLevel, onProblem });
     this.queue = 0;
     this.canListen = Boolean(Recognition) && window.isSecureContext;
     synth?.getVoices(); // starts loading the list
@@ -79,7 +79,7 @@ export class Voice {
     };
     ear.start();
     this.onListening(true, false);
-    this.#meter(true);
+    if (this.meter) this.#meter(true);
   }
 
   stopListening() { this.ear?.abort(); }
